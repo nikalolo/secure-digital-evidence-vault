@@ -1,0 +1,61 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Maven
+.mvn/timing.properties
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# VS Code
+.vscode/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Digital evidence and uploaded files
+evidence-data/
+evidence-storage/
+uploads/
+
+# Cryptographic material
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary files
+tmp/
+temp/
+
+# Test output
+test-results/
+coverage/
+
+# Docker local overrides
+docker-compose.override.yml
