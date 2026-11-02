@@ -1,0 +1,78 @@
+# Security Model
+
+## Status and assets
+
+This is a planned security contract, not a claim of implemented or tested protection. Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys, and recoverable backups.
+
+The vault preserves and checks bytes received at ingestion. It cannot establish the truth of submitted material, prove pre-ingestion collection procedures, guarantee legal admissibility, or prevent an authorized recipient from copying downloaded content.
+
+## Threat actors and protection limits
+
+| Actor | Assumed capability | Intended protection and limits |
+| --- | --- | --- |
+| Ordinary application user | Calls supported APIs with their own permissions. | Authorization and domain rules prevent access outside assigned cases and mutation of acquired originals or history. |
+| Malicious authorized user | Manipulates requests, identifiers, filenames, metadata, timing, and permitted uploads. | Resource checks, validation, quotas, immutable acquisition records, and concurrency rules constrain abuse. The user can still submit misleading evidence or disclose legitimately downloaded bytes. |
+| Storage attacker | Reads, replaces, deletes, or rolls back evidence files, without keys or database control. | AES-GCM protects content confidentiality under correct key/nonce handling; tag and trusted-digest checks detect invalid changes when checked. Missing objects are detectable, but availability is not guaranteed. Sizes and access patterns may remain visible. |
+| Database attacker | Reads or rewrites metadata, permissions, digests, and histories, possibly as database owner. | Runtime privilege restrictions constrain limited credentials only. A privileged attacker can change authorization, forge baselines/history, or enable access through the application. Encryption keys are not stored in the database, but encryption alone does not prevent this application-mediated attack. Independent protected references are needed for stronger detection. |
+| Compromised host or application | Controls execution, process memory, credentials, and local verification outputs. | Local controls cannot guarantee secrecy, correct authorization, or truthful verification. Keys and plaintext may be exposed. Independently held checkpoints/backups can support later investigation, not make the compromised service trustworthy. |
+
+An unauthenticated network attacker is additionally constrained by authentication, TLS, input limits, and endpoint policy. Combined storage/database compromise exceeds the storage-only guarantee. Role-based administration is not equivalent to database or operating-system administration.
+
+## Trust boundaries
+
+- Client to API: all input and provenance claims are untrusted. Apply authentication, bounded validation, resource limits, and transport protection.
+- Principal to case/evidence: possession of an identifier or global role is not authorization. Enforce case-scoped policy on every route and service operation.
+- Application to database: parameterized persistence, constraints, least privilege, and separate migration credentials. The database remains a trusted source of policy and acquisition baselines in Phase 1.
+- Application to filesystem: opaque names, protected directories, exclusive creation, encrypted staging, no public serving, and no in-place original replacement.
+- Application to keys: external provisioning, restricted access, explicit key versions, no secret logging or repository storage.
+- Application to logs, reports, and backups: these can contain sensitive metadata and need access control, retention, and protected transport/storage.
+- Application to operator/host: the initial deployment trusts its runtime and privileged operators. Stronger independently verifiable claims require an external trust anchor.
+
+## Authorization model
+
+Default deny. Require an active authenticated identity, a permitted operation, and relevant active CaseMembership. Global roles bound eligible operations; case grants scope those operations. Services enforce policy even if called without an HTTP controller.
+
+| Role | Intended scope |
+| --- | --- |
+| ADMIN | Manage identities and global roles; no implicit evidence download, case membership, or custody transfer authority. |
+| INVESTIGATOR | Create a case and receive its initial management membership; ingest/retrieve and manage assignments only where explicitly granted. Transfer requests additionally require current custody. |
+| ANALYST | Read and verify assigned case evidence where granted; cannot rewrite originals or assume custody merely by reading. |
+| AUDITOR | Read authorized audit/custody histories; no implicit evidence-byte access or authority to change records. |
+
+Membership management requires a case-management grant and cannot grant capabilities outside the grantor's delegated scope. Initial provisioning must not permit public self-assignment. An identity administrator able to reset credentials or assign privileged roles remains security-sensitive; administrative actions are audited and not treated as independent adversary-resistant controls.
+
+Apply equivalent checks to lists, search results, metadata, histories, downloads, verification, exports, and transfer acceptance. Recheck authorization when committing an ingestion or transfer. Revocation prevents subsequent operations; it cannot recall already delivered bytes. Authentication session/token lifecycle, browser CSRF requirements, and initial provisioning must be selected before Phase 1 implementation.
+
+## Evidence integrity and history guarantees
+
+- SHA-256 records the digest of the plaintext bytes actually acquired. Verification compares against that preserved baseline; hashing does not establish source authenticity.
+- AES-GCM authenticates encrypted content under a secret key with correct nonce handling. Bind immutable evidence identity and format metadata as authenticated additional data using a versioned encoding. It does not prove collector honesty or protect a compromised runtime.
+- Application operations never replace acquired originals. Annotations and corrections append attributable records. Storage and database protections are layered controls, not absolute immutability against privileged operators.
+- Phase 1 audit and custody histories are append-only for application users and constrained runtime credentials. They are not independently tamper-evident against a database owner.
+- A later hash chain can reveal inconsistent modifications relative to a trusted reference. An attacker rewriting an entire unkeyed chain can recompute it; truncation and rollback require an independently retained checkpoint including sequence and chain head. Checkpoint interval defines an exposure window. A signing key on the compromised host is not an independent trust anchor.
+- Integrity observations have a timestamp and outcome. No continuous-detection claim is made. Verification failures block release and preserve evidence for investigation; missing bytes and lost keys may prevent recovery.
+
+## Encryption and key assumptions
+
+Use standard Java cryptographic APIs and AES-GCM, not custom cryptographic algorithms. Encrypt evidence from Phase 1, including durable staging. Keep database credentials and encryption keys separate. Metadata in PostgreSQL is not covered by evidence-file encryption and requires its own access and deployment protections.
+
+Provision keys externally through environment configuration or an appropriate secret provider; use a restricted secret provider for production where available. Never commit keys, credentials, plaintext evidence, or real secrets in examples. Fail closed if required keys or cryptographic configuration are unavailable.
+
+Every object records a non-secret key identifier and format version. Nonces must never repeat under the same key; use a reviewed generation/allocation policy with usage limits and restart/restore behavior. Fresh encryption retries require fresh nonces. Authentication tags must be validated before plaintext release.
+
+Rotation selects a new key version for new acquisitions and retains protected old versions for retrieval. Do not silently rewrite existing ciphertext. Any later re-encryption workflow creates and verifies a new storage representation with an audit trail while preserving the original plaintext identity and required retention guarantees.
+
+Back up keys separately with controlled recovery access. Loss of necessary keys is loss of evidence availability. Production key provider, recovery authority, exact encoding, nonce policy, and rotation procedures remain design prerequisites rather than implemented guarantees.
+
+## Operational assumptions
+
+- TLS protects all non-local client connections; deployment must configure trusted proxy boundaries and appropriate database transport protection.
+- Run with least OS privilege and private storage directories. Docker is packaging, not protection against a compromised host.
+- Treat uploaded bytes as potentially malicious. Do not execute, extract, index, or render them automatically. If scanning is added, it must not mutate or automatically delete original evidence.
+- Enforce upload, request, memory, concurrency, disk, and rate budgets. Disable unintended framework plaintext upload spooling. Phase 1 verification must fit its explicit bounded-memory budget.
+- Persist required audit events before protected mutations or evidence release can succeed. If recording a denial fails, retain the denial and emit an operational alert; never grant access as fallback. Redact secrets and evidence content from logs; bound and encode attacker-controlled values.
+- Restrict debug endpoints and diagnostic dumps. Sensitive memory may reach swap or crash dumps; deployment must control these artifacts and make no guaranteed-memory-erasure claim.
+- Back up database, ciphertext, and required key versions with coordinated recovery procedures. Test restoration and verify restored evidence; backups alone do not establish authenticity.
+- Monitor missing objects, verification failures, stale ingestion attempts, failed logins, and audit failures. Use controlled UTC clocks, but rely on sequences/transactions for ordering.
+- Use dependency and secret scanning, early CI, and security regression tests. Do not weaken controls to make tests pass.
+- Retention, deletion, legal hold, independent checkpoint storage, and disaster recovery objectives require explicit policy. No deletion workflow is in Phase 1.

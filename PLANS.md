@@ -1,359 +1,116 @@
 # Development Plan
 
-## Phase 0 — Project Foundation
+## Status and working rule
 
-Goal: establish a safe and maintainable repository before implementing features.
+This roadmap specifies future work. Documentation approval does not mean implementation is complete. No Java source, Spring Boot bootstrap, or dependencies are introduced by this revision.
 
-Tasks:
+Deliver small complete vertical slices. For each slice, inspect the specification, resolve prerequisite decisions, implement, test failure paths, review, and summarize actual results. Commit only when authorized. Security tests and documentation evolve with each slice, not only in a final hardening phase.
 
-- define project goals
-- define architecture
-- define security model
-- define chain-of-custody rules
-- configure Git
-- configure secret handling
-- define development workflow
-- create initial Spring Boot project
-- configure PostgreSQL
-- configure database migrations
-- configure Docker
-- configure testing infrastructure
+## Phase 0 — Foundation and design prerequisites
 
-Deliverable:
+Establish the build and execution foundation when implementation is authorized:
 
-A clean project that builds, starts, connects to PostgreSQL, and has automated tests.
+- Select compatible Java 21+, Spring Boot, Spring Security, Maven, and PostgreSQL versions.
+- Bootstrap the application and Docker development infrastructure.
+- Configure Flyway migrations with separate runtime and migration database privileges.
+- Configure JUnit 5, PostgreSQL Testcontainers, and early CI including secret/dependency checks.
+- Establish external secret configuration and safe placeholder examples.
+- Resolve Phase 1 authentication and initial identity/case-membership provisioning.
+- Specify encryption encoding, authenticated metadata, nonce policy, and key-version lookup.
+- Select filesystem durability behavior, reconciliation rules, and upload/memory/concurrency limits.
 
----
+Deliverable: a buildable foundation with database migration and integration-test execution evidence. This is infrastructure preparation, not the first useful product slice.
 
-## Phase 1 — Core Domain Model
+## Phase 1 — Acquire, retrieve, and verify evidence in an authorized case
 
-Goal: model the forensic evidence lifecycle correctly before implementing complex infrastructure.
+Goal: an authenticated investigator can ingest one file into an assigned case, retrieve exactly the acquired bytes, and inspect a recorded integrity check and attributable history.
 
-Initial domain concepts:
+### Minimum complete scope
 
-- User
-- Role
-- InvestigationCase
-- Evidence
-- EvidenceFile
-- CustodyEvent
-- IntegrityVerification
-- AuditEvent
+- Minimum authentication through Spring Security. If local credentials are selected, use adaptive password hashing, safe provisioning, and tested session/credential handling.
+- Stable principal identity, roles, InvestigationCase creation, and CaseMembership. Support at least two cases and distinct principals in tests to exercise isolation.
+- Deny-by-default resource authorization for metadata, upload, retrieval, verification, and history. Administrative role alone grants no evidence access.
+- Evidence and EvidenceContent with immutable acquisition facts and one original content object per acquisition.
+- Bounded uploads, validated metadata, opaque generated storage names, no public storage serving, no evidence execution, and no accidental plaintext upload spooling.
+- Plaintext SHA-256 during acquisition and AES-GCM encrypted staging/storage with externally provisioned, versioned keys.
+- Recoverable PENDING / AVAILABLE / FAILED ingestion, idempotent retries, durable finalization, and stale-attempt reconciliation as specified in docs/architecture.md.
+- Initial custody assigned to the submitting investigator on successful acquisition.
+- Append-only acquisition, custody, verification, and audit records under runtime database privileges.
+- Atomic metadata, initial custody, and ingestion audit commit before acquisition is acknowledged.
+- Authorized retrieval with authentication-tag and digest validation before any evidence bytes are released. Strict file-size and concurrency limits permit bounded-memory verification.
+- An explicit verification operation that records VERIFIED, MISMATCH, MISSING, AUTHENTICATION_FAILED, or ERROR without changing the original digest.
+- Download authorization and server completion/failure records; no assertion that server completion proves recipient receipt.
+- Flyway schema migrations, focused unit tests, and real PostgreSQL integration/security tests with Testcontainers.
 
-Important rules:
+### Acceptance evidence
 
-- evidence receives a unique identifier
-- original evidence must remain immutable
-- every evidence item belongs to an investigation case
-- every important action generates an audit event
-- custody transfers must be recorded
-- integrity verification results must be stored
+Tests must exercise:
 
-Deliverable:
+- Successful upload, persisted acquisition hash, byte-for-byte download, and recorded verification.
+- Unauthenticated requests and cross-case attempts against all protected operations, including lists and histories.
+- Malicious filenames, traversal attempts, oversized/aborted uploads, resource-limit enforcement, and refusal to overwrite originals.
+- Tampered/truncated ciphertext, missing content, unavailable/wrong keys, and preserved verification failure records.
+- No evidence bytes released after failed authentication or digest checks.
+- Append-only protections for acquisition facts and historical records using runtime credentials.
+- Audit-write failure: protected mutation/release does not succeed without its required event.
+- Crash/failure injection around staging, file publication, and database commit, with safe reconciliation.
+- Duplicate/concurrent upload retries and authorization revocation before final acquisition commit.
+- Absence of plaintext durable staging and secrets/evidence content in captured logs.
 
-Tested domain model and database schema.
+Deliverable: a demonstrated end-to-end workflow with documented test results and limits. Phase 1 trusts the application host and database baseline; it does not claim independent detection of privileged database rewriting.
 
----
+Out of scope: full custody transfers, hash chaining/checkpoints, rich user-management interfaces, reporting, large-file streaming, deduplication, and deletion.
 
-## Phase 2 — Secure Evidence Ingestion
+## Phase 2 — Accepted custody transfers
 
-Goal: safely accept digital evidence.
+Implement requests, recipient acceptance, rejection, cancellation, immutable history, and case-scoped eligibility according to docs/chain-of-custody.md. Resolve exceptional reassignment policy before enabling it.
 
-Implement:
+Acceptance tests cover simultaneous requests, accept/cancel races, stale versions, replay, membership changes, and atomic history/projection/audit updates. Accessing evidence must not transfer custody.
 
-- evidence upload
-- file-size validation
-- allowed metadata validation
-- secure generated storage names
-- SHA-256 calculation during ingestion
-- evidence metadata persistence
-- safe filesystem storage
-- duplicate detection where appropriate
+Deliverable: exactly one accountable custodian, changed only through an authorized committed transfer.
 
-Security requirements:
+## Phase 3 — Case lifecycle and attributed corrections
 
-- never trust uploaded filenames
-- protect against path traversal
-- enforce configurable upload limits
-- do not execute uploaded evidence
-- do not expose evidence storage directly through the web server
+Add case lifecycle transitions, membership administration, attributed annotations/corrections, and a combined timeline that distinguishes custody from access and verification.
 
-Deliverable:
+Define allowed operations for each case status and handle custodian departure without erasing attribution. Do not move evidence between cases by editing its acquisition association. Any future cross-case linkage requires an explicit policy.
 
-An authenticated user can securely ingest evidence and receive an evidence identifier and SHA-256 hash.
+Deliverable: tested case workflows that preserve acquisition facts and authorization boundaries.
 
----
+## Phase 4 — Independently checked audit history
 
-## Phase 3 — Evidence Integrity
+Specify canonical versioned event serialization, chain scope, concurrency ordering, sequence numbers, chain hashes, and an independently protected checkpoint location/verification authority.
 
-Goal: detect evidence modification.
+Test modifications, full-chain recomputation, tail deletion, rollback, and concurrent append behavior. Distinguish what local chain verification detects from what comparison with a trusted external checkpoint detects. Document the uncheckpointed exposure window and compromised-host limitations.
 
-Implement:
+Deliverable: demonstrated detection under an explicit threat model, not an absolute immutability claim. If an independent checkpoint mechanism is not deployed, report only local chain consistency.
 
-- SHA-256 verification
-- integrity-check endpoint/service
-- stored original hash
-- verification history
-- integrity status
+## Phase 5 — Key lifecycle and operational recovery
 
-Example statuses:
+Extend Phase 1 external key provisioning with production provider integration, rotation for new acquisitions, protected retention of old key versions, and controlled recovery.
 
-- VERIFIED
-- MISMATCH
-- MISSING
-- ERROR
+Implement coordinated database/ciphertext/key recovery procedures and restore drills. Define retention, legal hold, recovery objectives, and any eventual deletion policy before implementing destructive workflows. Re-encryption, if needed, requires a reviewed new-representation protocol; no in-place replacement of original evidence.
 
-Deliverable:
+Deliverable: demonstrated restore and key-version retrieval behavior with documented failure limits.
 
-The system can prove whether stored evidence still matches its original acquisition hash.
+## Phase 6 — Authorized forensic reports
 
----
+Export case information, acquisition hashes, time-specific integrity observations, custody history, and relevant audit records as JSON first. Add CSV with formula-injection handling or PDF only for a concrete requirement.
 
-## Phase 4 — Authentication and Authorization
+Enforce resource authorization and report auditability. Distinguish recorded claims from verified observations; exports do not establish source authenticity or legal admissibility.
 
-Goal: restrict forensic operations to authorized users.
+Deliverable: tested, attributable reports with explicit provenance and verification limits.
 
-Implement:
+## Phase 7 — Deployment review and portfolio evidence
 
-- authentication
-- password hashing
-- Spring Security
-- role-based access control
+Perform an additional adversarial review across access control, cryptography, file handling, transaction failures, logs, backups, and resource exhaustion. Security controls already required by earlier slices must not wait for this phase.
 
-Initial roles:
+Finalize deployment configuration, TLS/proxy assumptions, operational monitoring, API documentation, architecture diagrams, demonstration workflow, and reproducible test instructions. Publish only claims backed by executed checks.
 
-- ADMIN
-- INVESTIGATOR
-- ANALYST
-- AUDITOR
+Deliverable: a professionally documented application with honest security guarantees and documented remaining risks.
 
-Example permissions:
+## Specification references
 
-ADMIN:
-- manage users
-- manage roles
-- access administrative functions
-
-INVESTIGATOR:
-- create cases
-- ingest evidence
-- transfer custody
-- access assigned cases
-
-ANALYST:
-- inspect assigned evidence
-- perform integrity verification
-
-AUDITOR:
-- read audit and custody history
-- cannot modify evidence
-
-Deliverable:
-
-Security tests prove unauthorized users cannot access protected operations.
-
----
-
-## Phase 5 — Chain of Custody
-
-Goal: maintain a defensible history of evidence possession and access.
-
-Implement custody events such as:
-
-- COLLECTED
-- INGESTED
-- TRANSFERRED
-- ACCESSED
-- ANALYZED
-- EXPORTED
-- VERIFIED
-
-Each custody event should contain:
-
-- evidence identifier
-- action
-- actor
-- timestamp
-- reason
-- previous custodian where applicable
-- new custodian where applicable
-
-Deliverable:
-
-Every evidence item has a chronological custody history.
-
----
-
-## Phase 6 — Tamper-Evident Audit Log
-
-Goal: make modification of historical audit records detectable.
-
-Implement:
-
-- immutable audit events
-- previous-event hash
-- current-event hash
-- canonical event serialization
-- chain verification
-
-Concept:
-
-Audit Event 1
-↓ hash
-Audit Event 2
-↓ hash
-Audit Event 3
-
-Changing Event 1 should invalidate later verification.
-
-Deliverable:
-
-The application can verify the integrity of its audit history.
-
----
-
-## Phase 7 — Evidence Encryption
-
-Goal: protect evidence confidentiality at rest.
-
-Implement:
-
-- authenticated encryption
-- AES-GCM
-- secure nonce generation
-- encryption key supplied externally
-- encrypted evidence storage
-- secure decryption for authorized retrieval
-
-Never:
-
-- hardcode encryption keys
-- reuse GCM nonces with the same key
-- store plaintext evidence unnecessarily
-
-Deliverable:
-
-Evidence stored on disk is encrypted and only accessible through authorized application operations.
-
----
-
-## Phase 8 — Case Management
-
-Goal: organize evidence into realistic investigations.
-
-Implement:
-
-- create investigation
-- update case metadata
-- assign investigators
-- attach evidence
-- case status
-- case timeline
-
-Example statuses:
-
-- OPEN
-- ACTIVE
-- SUSPENDED
-- CLOSED
-- ARCHIVED
-
-Deliverable:
-
-The system behaves like an actual forensic evidence-management platform rather than a file uploader.
-
----
-
-## Phase 9 — Reporting
-
-Goal: produce defensible investigation records.
-
-Implement reports containing:
-
-- case information
-- evidence inventory
-- evidence hashes
-- integrity results
-- chain-of-custody history
-- relevant audit events
-
-Possible formats:
-
-- JSON
-- CSV
-- PDF later if justified
-
-Deliverable:
-
-Investigators can export structured forensic records.
-
----
-
-## Phase 10 — Security Hardening
-
-Perform focused security review.
-
-Test:
-
-- broken access control
-- IDOR
-- path traversal
-- malicious filenames
-- oversized uploads
-- authentication bypass
-- privilege escalation
-- sensitive-data exposure
-- log injection
-- database constraint bypass
-- cryptographic misuse
-
-Also add:
-
-- security headers
-- rate limiting where useful
-- input validation
-- structured security logging
-
-Deliverable:
-
-Documented threat model and security test results.
-
----
-
-## Phase 11 — Portfolio and Production Quality
-
-Finalize:
-
-- README
-- architecture diagrams
-- API documentation
-- threat model
-- screenshots
-- test documentation
-- Docker setup
-- GitHub Actions
-- example demo workflow
-
-The repository should clearly explain:
-
-1. the problem being solved
-2. the security model
-3. the forensic integrity guarantees
-4. the architecture
-5. how to run the system
-6. how it was tested
-
-## Development Rule
-
-Do not attempt to implement all phases at once.
-
-For each phase:
-
-1. plan
-2. implement
-3. test
-4. review
-5. commit
-6. continue
-
-Prefer small complete vertical slices over large unfinished feature sets.
+- [Architecture and open decisions](docs/architecture.md)
+- [Threat model and security assumptions](docs/security-model.md)
+- [Custody semantics](docs/chain-of-custody.md)

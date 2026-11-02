@@ -16,7 +16,7 @@ The completed system should support:
 - encrypted evidence storage
 - investigation and case management
 - chain-of-custody tracking
-- immutable audit logging
+- audit logging that is append-only for application users, with independently checked tamper evidence as a later capability
 - authentication
 - role-based access control
 - secure evidence retrieval
@@ -26,19 +26,19 @@ The completed system should support:
 
 ## Security Goals
 
-The system must protect:
+The system aims to protect the following assets under the threat model and trust assumptions in [docs/security-model.md](docs/security-model.md):
 
 - evidence confidentiality
 - evidence integrity
-- evidence authenticity
+- recorded evidence provenance and authenticity claims, without asserting that submitted material is truthful
 - chain-of-custody history
 - user credentials
 - cryptographic secrets
 - audit records
 
-Original evidence must never be silently modified after acquisition.
+Application operations must never modify original evidence after acquisition. Attributed corrections must preserve acquisition facts and earlier statements.
 
-Any integrity failure must be detectable.
+Integrity verification must detect missing content, authentication failures, and differences from the acquisition digest when the relevant keys, baseline, and verifier remain trustworthy. Verification is a time-specific observation, not continuous assurance. SHA-256, AES-GCM, and hash chaining alone do not establish absolute forensic integrity or source authenticity. Privileged database rewriting and host compromise require explicitly stated limitations and independently protected references for stronger detection.
 
 ## Engineering Goals
 
