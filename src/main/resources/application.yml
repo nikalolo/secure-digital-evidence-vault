@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: secure-digital-evidence-vault
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.default_schema: vault
+  flyway:
+    url: ${DB_URL}
+    user: ${DB_MIGRATION_USERNAME}
+    password: ${DB_MIGRATION_PASSWORD}
+    default-schema: vault
+    create-schemas: false
+    clean-disabled: true
+    validate-on-migrate: true
+  sql:
+    init:
+      mode: never
+  servlet:
+    multipart:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        # Phase 0 exposes only aggregate health, without probe group names.
+        enabled: false
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never

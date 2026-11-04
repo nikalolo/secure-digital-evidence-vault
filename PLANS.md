@@ -2,7 +2,7 @@
 
 ## Status and working rule
 
-This roadmap specifies future work. Documentation approval does not mean implementation is complete. No Java source, Spring Boot bootstrap, or dependencies are introduced by this revision.
+Phase 0 foundation work is in progress: Java 21, Spring Boot 4.1.2, Maven Wrapper, deny-by-default security, PostgreSQL/Flyway configuration, and tests. Domain capabilities below remain future work. Documentation approval does not mean implementation or verification is complete.
 
 Deliver small complete vertical slices. For each slice, inspect the specification, resolve prerequisite decisions, implement, test failure paths, review, and summarize actual results. Commit only when authorized. Security tests and documentation evolve with each slice, not only in a final hardening phase.
 
@@ -13,13 +13,16 @@ Establish the build and execution foundation when implementation is authorized:
 - Select compatible Java 21+, Spring Boot, Spring Security, Maven, and PostgreSQL versions.
 - Bootstrap the application and Docker development infrastructure.
 - Configure Flyway migrations with separate runtime and migration database privileges.
-- Configure JUnit 5, PostgreSQL Testcontainers, and early CI including secret/dependency checks.
+- Configure Boot-managed JUnit 6 and PostgreSQL Testcontainers. Run focused security tests in Maven's test phase and database/application integration tests in the verify phase using Failsafe. Full verification requires Docker; do not silently skip unavailable integration tests.
+- Establish early CI including secret/dependency checks (still pending).
 - Establish external secret configuration and safe placeholder examples.
 - Resolve Phase 1 authentication and initial identity/case-membership provisioning.
 - Specify encryption encoding, authenticated metadata, nonce policy, and key-version lookup.
 - Select filesystem durability behavior, reconciliation rules, and upload/memory/concurrency limits.
 
 Deliverable: a buildable foundation with database migration and integration-test execution evidence. This is infrastructure preparation, not the first useful product slice.
+
+Foundation verification on 2026-11-04: Windows Maven Wrapper 3.9.11 ran with Java 21.0.13, using `D:\MavenRepository` for the wrapper distribution and dependency cache. `compile test` and `package` succeeded; each test run passed four security tests with zero failures, errors, or skips. Both test source files compiled. Compose configuration validation passed with temporary generated credentials. Mockito emitted a non-failing dynamic-agent warning. The five PostgreSQL integration tests were not executed: Docker Desktop's Linux engine was unavailable and its host disk location on D: could not be verified. No Docker images were downloaded. Full `verify` and Phase 0 database acceptance remain pending; no domain functionality is authorized by this status update.
 
 ## Phase 1 — Acquire, retrieve, and verify evidence in an authorized case
 

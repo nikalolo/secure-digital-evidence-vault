@@ -14,7 +14,7 @@ This is a serious cybersecurity and backend-engineering portfolio project, not a
 - Maven
 - PostgreSQL
 - Docker
-- JUnit 5
+- JUnit 6 (managed by Spring Boot)
 - Testcontainers
 
 Introduce additional technologies only when they solve a real project requirement.

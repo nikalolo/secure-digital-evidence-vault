@@ -4,7 +4,7 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
-Specification and design stage. The capabilities below are planned, not implemented or verified. There is no runnable Spring Boot application or supported setup procedure yet.
+Foundation stage. Spring Boot bootstrap, deny-by-default security, PostgreSQL/Flyway configuration, and automated foundation tests are present. The domain capabilities below remain planned. Only `GET /actuator/health` is public, with no component details; all other requests are denied. Authentication and domain workflows are not implemented.
 
 ## Planned first workflow
 
@@ -16,7 +16,43 @@ Later slices add accepted custody transfers, richer case workflows, independentl
 
 A modular monolith with a single initial application instance, PostgreSQL for metadata/history, and private filesystem storage for encrypted evidence.
 
-Planned stack: Java 21+, Spring Boot, Spring Security, Maven, PostgreSQL, Flyway database migrations, Docker, JUnit 5, and Testcontainers. Microservices, Kubernetes, blockchain, and distributed storage are outside the initial scope.
+Stack: Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA, Maven Wrapper, PostgreSQL, Flyway database migrations, Docker Compose, Boot-managed JUnit 6, and Testcontainers. Microservices, Kubernetes, blockchain, and distributed storage are outside the initial scope.
+
+## Windows host build
+
+Run from `D:\Projects\secure-digital-evidence-vault` in PowerShell with Java 21 and `JAVA_HOME` configured. Maven runs on the host, never inside Docker. Keep the wrapper distribution, dependency cache, and temporary downloads on D:
+
+```powershell
+$env:MAVEN_USER_HOME = 'D:\MavenRepository'
+$env:TEMP = Join-Path $PWD 'tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+.\mvnw.cmd -version
+.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' compile test
+.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' package
+```
+
+`test` runs security tests without PostgreSQL. `package` also compiles integration tests and produces the executable JAR, but does not execute integration tests. Full verification uses:
+
+```powershell
+.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' verify
+```
+
+Before `verify` or `docker compose up`, ensure Docker's Linux engine is running and verify Docker Desktop's disk image location is on D:. A Linux `DockerRootDir` alone does not establish the host drive. Integration tests use a disposable PostgreSQL container with random test passwords, the same role bootstrap SQL as Compose, and the real Flyway migration. They verify startup, restricted runtime privileges, public aggregate health, and denied routes. Docker unavailability fails full verification; tests are not automatically skipped.
+
+Failsafe disables Testcontainers' Ryuk helper because it mounts the Docker socket. No privileged containers or container socket mounts are used. The JUnit Testcontainers extension stops PostgreSQL after normal test completion; a forcibly terminated JVM can leave test containers requiring manual cleanup. Run integration tests through Maven so this configuration applies.
+
+## Local database and application
+
+Copy `.env.example` to a private `.env` and supply distinct, nonblank admin, migration, and runtime passwords. Never commit it. After verifying Docker storage on D:, start PostgreSQL with `docker compose up -d postgres`. It binds only to localhost. The bootstrap SQL initializes roles and the `vault` schema only on a new volume; changing `.env` does not rotate existing database credentials. Do not delete a populated volume to apply configuration changes.
+
+Compose reads `.env`; Java and Maven do not. Export `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `DB_MIGRATION_USERNAME`, and `DB_MIGRATION_PASSWORD` into the application process environment before running:
+
+```powershell
+.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' spring-boot:run
+```
+
+Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. No domain tables are created by the foundation migration.
 
 ## Security scope
 

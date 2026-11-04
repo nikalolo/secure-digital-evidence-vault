@@ -4,7 +4,7 @@
 
 This document specifies the intended architecture; it does not describe implemented functionality. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage, and high availability are outside the initial scope.
 
-Use a modular monolith: Java 21+, Spring Boot, Spring Security, Maven, PostgreSQL, Flyway, Docker, JUnit 5, and Testcontainers. Flyway owns versioned database migrations. No dependency or application bootstrap is introduced by this specification.
+Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6, and Testcontainers. Flyway owns versioned database migrations. The repository contains the application foundation; the domain architecture below remains planned.
 
 ## Modules and dependencies
 
