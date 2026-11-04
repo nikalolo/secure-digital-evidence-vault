@@ -4,7 +4,9 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
-Foundation stage. Spring Boot bootstrap, deny-by-default security, PostgreSQL/Flyway configuration, and automated foundation tests are present. The domain capabilities below remain planned. Only `GET /actuator/health` is public, with no component details; all other requests are denied. Authentication and domain workflows are not implemented.
+Phase 0 is complete. Phase 1A adds PostgreSQL-backed identities, BCrypt HTTP Basic authentication with CSRF protection, investigation case metadata, and case-specific memberships. ADMIN has no automatic case access. Evidence, cryptography, custody transfers, and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
+
+See [Phase 1A API, secure provisioning, TLS, and limitations](docs/phase-1a.md) before running the application. No accounts are created on normal startup.
 
 ## Planned first workflow
 
@@ -38,7 +40,7 @@ New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
 .\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' verify
 ```
 
-Before `verify` or `docker compose up`, ensure Docker's Linux engine is running and verify Docker Desktop's disk image location is on D:. A Linux `DockerRootDir` alone does not establish the host drive. Integration tests use a disposable PostgreSQL container with random test passwords, the same role bootstrap SQL as Compose, and the real Flyway migration. They verify startup, restricted runtime privileges, public aggregate health, and denied routes. Docker unavailability fails full verification; tests are not automatically skipped.
+Before `verify` or `docker compose up`, ensure Docker's Linux engine is running and verify Docker Desktop's disk image location is on D:. A Linux `DockerRootDir` alone does not establish the host drive. Integration tests use a disposable PostgreSQL container with random test passwords, the same role bootstrap SQL as Compose, and the real Flyway migration. They verify startup, restricted runtime privileges, public aggregate health, denied routes, and the Phase 1A identity/case authorization behavior described in docs/phase-1a.md. Docker unavailability fails full verification; tests are not automatically skipped.
 
 Failsafe disables Testcontainers' Ryuk helper because it mounts the Docker socket. No privileged containers or container socket mounts are used. The JUnit Testcontainers extension stops PostgreSQL after normal test completion; a forcibly terminated JVM can leave test containers requiring manual cleanup. Run integration tests through Maven so this configuration applies.
 
@@ -52,7 +54,7 @@ Compose reads `.env`; Java and Maven do not. Export `DB_URL`, `DB_USERNAME`, `DB
 .\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' spring-boot:run
 ```
 
-Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. No domain tables are created by the foundation migration.
+Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. V1 records the foundation; V2 creates identity, case, membership, and security-event tables with explicit runtime grants.
 
 ## Security scope
 

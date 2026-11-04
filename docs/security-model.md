@@ -2,7 +2,7 @@
 
 ## Status and assets
 
-This is a planned security contract, not a claim of implemented or tested protection. Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys, and recoverable backups.
+This is the overall security contract. Implemented Phase 1A identity/case controls and remaining limitations are documented in [phase-1a.md](phase-1a.md); evidence-related protections remain planned. Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys, and recoverable backups.
 
 The vault preserves and checks bytes received at ingestion. It cannot establish the truth of submitted material, prove pre-ingestion collection procedures, guarantee legal admissibility, or prevent an authorized recipient from copying downloaded content.
 
@@ -41,7 +41,7 @@ Default deny. Require an active authenticated identity, a permitted operation, a
 
 Membership management requires a case-management grant and cannot grant capabilities outside the grantor's delegated scope. Initial provisioning must not permit public self-assignment. An identity administrator able to reset credentials or assign privileged roles remains security-sensitive; administrative actions are audited and not treated as independent adversary-resistant controls.
 
-Apply equivalent checks to lists, search results, metadata, histories, downloads, verification, exports, and transfer acceptance. Recheck authorization when committing an ingestion or transfer. Revocation prevents subsequent operations; it cannot recall already delivered bytes. Authentication session/token lifecycle, browser CSRF requirements, and initial provisioning must be selected before Phase 1 implementation.
+Apply equivalent checks to lists, search results, metadata, histories, downloads, verification, exports, and transfer acceptance. Recheck authorization when committing an ingestion or transfer. Revocation prevents subsequent operations; it cannot recall already delivered bytes. Phase 1A uses HTTP Basic without session authentication, retained browser CSRF protection, and explicit offline provisioning; see [phase-1a.md](phase-1a.md) for TLS requirements and limitations.
 
 ## Evidence integrity and history guarantees
 

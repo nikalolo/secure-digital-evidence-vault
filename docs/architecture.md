@@ -2,9 +2,9 @@
 
 ## Status and scope
 
-This document specifies the intended architecture; it does not describe implemented functionality. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage, and high availability are outside the initial scope.
+This document specifies the overall architecture. Phase 1A implements identities, case metadata, and case membership; evidence and subsequent workflows remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage, and high availability are outside the initial scope.
 
-Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6, and Testcontainers. Flyway owns versioned database migrations. The repository contains the application foundation; the domain architecture below remains planned.
+Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6, and Testcontainers. Flyway owns versioned database migrations. The foundation is preserved. Identity and case adapters/services use parameterized JDBC and Spring transactions with Flyway V2; the other modules below remain planned. See [Phase 1A](phase-1a.md) for implemented boundaries and limitations.
 
 ## Modules and dependencies
 
@@ -72,7 +72,7 @@ Backups must preserve a recoverable relationship among database state, ciphertex
 
 ## Decisions still required
 
-- Phase 1 authentication mechanism and safe initial identity/membership provisioning.
+- Authentication and initial identity/membership provisioning are selected for Phase 1A in [phase-1a.md](phase-1a.md); production identity lifecycle and operational hardening remain open.
 - Concrete size, concurrency, timeout, quota, and rate-limit budgets.
 - Filesystem/platform guarantees, durable publication implementation, and reconciliation timing.
 - Versioned encryption encoding, canonical authenticated metadata, nonce allocation and per-key usage limits.

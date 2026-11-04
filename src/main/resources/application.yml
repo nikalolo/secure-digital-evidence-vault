@@ -44,3 +44,11 @@ server:
     include-message: never
     include-stacktrace: never
     include-binding-errors: never
+
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: strict
+        secure: ${SESSION_COOKIE_SECURE:true}
+      timeout: 15m

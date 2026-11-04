@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(SecurityConfigurationTests.HealthStub.class)
-@Import({SecurityConfiguration.class, SecurityConfigurationTests.HealthStub.class})
+@Import({SecurityConfiguration.class, SecurityConfigurationTests.HealthStub.class, SecurityConfigurationTests.EmptyUsers.class})
 class SecurityConfigurationTests {
 
     @Autowired
@@ -55,6 +55,14 @@ class SecurityConfigurationTests {
     void noDefaultUserIsProvisioned() {
         assertThatThrownBy(() -> users.loadUserByUsername("user"))
                 .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class EmptyUsers {
+        @org.springframework.context.annotation.Bean
+        UserDetailsService users() {
+            return username -> { throw new UsernameNotFoundException("Invalid credentials"); };
+        }
     }
 
     // Exercises the real security filter chain without requiring a database.

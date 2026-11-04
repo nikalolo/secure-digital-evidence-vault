@@ -1,0 +1,130 @@
+package io.github.secureevidence.vault.cases;
+
+import java.util.*;
+import java.util.function.Supplier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import io.github.secureevidence.vault.identity.*;
+import io.github.secureevidence.vault.cases.CaseMembership.Responsibility;
+
+@Service
+// Reject an ambient transaction: it could retain a connection during denial auditing.
+@Transactional(propagation = Propagation.NEVER)
+public class CaseService {
+    private final JdbcTemplate jdbc;
+    private final IdentityService identities;
+    private final DenialRecorder denials;
+    private final TransactionTemplate writes;
+    private final TransactionTemplate reads;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CaseService.class);
+    private static final RowMapper<InvestigationCase> MAPPER = (r, n) -> new InvestigationCase(
+            r.getObject("id", UUID.class), r.getString("title"), r.getString("description"),
+            r.getObject("responsible_investigator", UUID.class), r.getObject("created_by", UUID.class),
+            r.getTimestamp("created_at").toInstant());
+    public CaseService(JdbcTemplate jdbc, IdentityService identities, DenialRecorder denials,
+                       PlatformTransactionManager transactions) {
+        this.jdbc = jdbc; this.identities = identities; this.denials = denials;
+        this.writes = new TransactionTemplate(transactions);
+        this.reads = new TransactionTemplate(transactions);
+        this.reads.setReadOnly(true);
+    }
+    public InvestigationCase create(String title, String description) {
+        return execute(writes, () -> createCase(title, description));
+    }
+    private InvestigationCase createCase(String title, String description) {
+        var actor = identities.current();
+        requireInvestigator(actor, null, "CASE_CREATE_DENIED");
+        if (title == null || title.isBlank() || title.length() > 200 || description == null || description.length() > 4000
+                || title.indexOf(0) >= 0 || description.indexOf(0) >= 0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var id = UUID.randomUUID();
+        jdbc.update("INSERT INTO vault.investigation_case(id,title,description,responsible_investigator,created_by) VALUES (?,?,?,?,?)",
+                id, title.strip(), description, actor.id(), actor.id());
+        jdbc.update("INSERT INTO vault.case_membership(case_id,user_id,responsibility,assigned_by) VALUES (?,?,'MANAGER',?)", id, actor.id(), actor.id());
+        audit(actor.id(), id, "CASE_CREATED", actor.id());
+        return findAuthorizedCase(id);
+    }
+    public InvestigationCase get(UUID id) {
+        return execute(reads, () -> findAuthorizedCase(id));
+    }
+    private InvestigationCase findAuthorizedCase(UUID id) {
+        var actor = identities.current();
+        var result = jdbc.query("SELECT c.* FROM vault.investigation_case c JOIN vault.case_membership m ON m.case_id=c.id JOIN vault.user_identity u ON u.id=m.user_id WHERE c.id=? AND m.user_id=? AND m.active AND ((u.role='INVESTIGATOR' AND m.responsibility IN ('MANAGER','INVESTIGATOR')) OR u.role=m.responsibility AND u.role IN ('ANALYST','AUDITOR'))", MAPPER, id, actor.id());
+        if (result.isEmpty()) {
+            throw new CaseDenial(actor.id(), id, "CASE_ACCESS_DENIED", HttpStatus.NOT_FOUND);
+        }
+        return result.getFirst();
+    }
+    public List<InvestigationCase> list() {
+        return execute(reads, this::listAuthorizedCases);
+    }
+    private List<InvestigationCase> listAuthorizedCases() {
+        var actor = identities.current();
+        return jdbc.query("SELECT c.* FROM vault.investigation_case c JOIN vault.case_membership m ON m.case_id=c.id JOIN vault.user_identity u ON u.id=m.user_id WHERE m.user_id=? AND m.active AND ((u.role='INVESTIGATOR' AND m.responsibility IN ('MANAGER','INVESTIGATOR')) OR u.role=m.responsibility AND u.role IN ('ANALYST','AUDITOR')) ORDER BY c.created_at,c.id LIMIT 100", MAPPER, actor.id());
+    }
+    public CaseMembership assign(UUID caseId, UUID userId, Responsibility responsibility) {
+        return execute(writes, () -> assignMembership(caseId, userId, responsibility));
+    }
+    private CaseMembership assignMembership(UUID caseId, UUID userId, Responsibility responsibility) {
+        var actor = identities.current();
+        requireInvestigator(actor, caseId, "MEMBERSHIP_DENIED");
+        // Serializes membership grants for one case. No membership editing/revocation API in this slice.
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(?)", caseId.getMostSignificantBits() ^ caseId.getLeastSignificantBits());
+        var grants = jdbc.queryForList("SELECT responsibility FROM vault.case_membership WHERE case_id=? AND user_id=? AND active", caseId, actor.id());
+        if (grants.isEmpty() || !"MANAGER".equals(grants.getFirst().get("responsibility"))) {
+            throw new CaseDenial(actor.id(), caseId, "MEMBERSHIP_DENIED", HttpStatus.FORBIDDEN);
+        }
+        if (userId == null || responsibility == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var users = jdbc.queryForList("SELECT role FROM vault.user_identity WHERE id=? AND active", userId);
+        var role = responsibility == Responsibility.MANAGER ? "INVESTIGATOR" : responsibility.name();
+        if (users.isEmpty() || !role.equals(users.getFirst().get("role"))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM vault.case_membership WHERE case_id=? AND user_id=?)", Boolean.class, caseId, userId)))
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        audit(actor.id(), caseId, "MEMBERSHIP_ASSIGNED", userId);
+        return jdbc.queryForObject("INSERT INTO vault.case_membership(case_id,user_id,responsibility,assigned_by) VALUES (?,?,?,?) RETURNING *", (r,n) -> {
+            return new CaseMembership(caseId, userId, responsibility, r.getBoolean("active"), actor.id(), r.getTimestamp("assigned_at").toInstant());
+        }, caseId, userId, responsibility.name(), actor.id());
+    }
+    private void requireInvestigator(VaultPrincipal actor, UUID caseId, String action) {
+        if (!identities.hasRole(actor, Role.INVESTIGATOR)) {
+            throw new CaseDenial(actor.id(), caseId, action, HttpStatus.FORBIDDEN);
+        }
+    }
+    private <T> T execute(TransactionTemplate transaction, Supplier<T> operation) {
+        try {
+            return transaction.execute(status -> operation.get());
+        } catch (CaseDenial denial) {
+            // execute() has rolled back AND released the business connection here.
+            recordDenial(denial.actor, denial.caseId, denial.action);
+            throw denial;
+        }
+    }
+    private static final class CaseDenial extends ResponseStatusException {
+        private final UUID actor;
+        private final UUID caseId;
+        private final String action;
+        private CaseDenial(UUID actor, UUID caseId, String action, HttpStatus status) {
+            super(status);
+            this.actor = actor;
+            this.caseId = caseId;
+            this.action = action;
+        }
+    }
+    private void recordDenial(UUID actor, UUID caseId, String action) {
+        try { denials.record(actor, caseId, action); }
+        catch (RuntimeException exception) {
+            // Preserve the denial even if its independent audit transaction fails.
+            LOG.error("Case denial audit persistence failed");
+        }
+    }
+    private void audit(UUID actor, UUID caseId, String action, UUID target) {
+        jdbc.update("INSERT INTO vault.security_event(id,actor_id,case_id,action,target_user_id) VALUES (?,?,?,?,?)", UUID.randomUUID(), actor, caseId, action, target);
+    }
+}
