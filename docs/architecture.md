@@ -2,9 +2,11 @@
 
 ## Status and scope
 
-This document specifies the overall architecture. Phase 1A implements identities, case metadata, and case membership; evidence and subsequent workflows remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage, and high availability are outside the initial scope.
+Phase 1B.1 implements acquisition only. Its [concrete protocol](phase-1b-1.md) supersedes the planned ingestion protocol below: bounded plaintext memory, immutable reservation, exclusive encrypted object creation with force/read-back, logical STAGING -> READY publication without rename, and startup-only STAGING -> FAILED recovery. Initial custody and success audit commit with READY; retrieval remains planned.
 
-Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6, and Testcontainers. Flyway owns versioned database migrations. The foundation is preserved. Identity and case adapters/services use parameterized JDBC and Spring transactions with Flyway V2; the other modules below remain planned. See [Phase 1A](phase-1a.md) for implemented boundaries and limitations.
+This document specifies the overall architecture. Phase 1A implements identities, case metadata and membership; Phase 1B.1 implements evidence acquisition. Retrieval and subsequent workflows remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage and high availability are outside the initial scope.
+
+Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway owns versioned database migrations. The foundation is preserved. Identity, case and evidence services use parameterized JDBC and Spring transactions through V2/V3. See [Phase 1A](phase-1a.md) and [Phase 1B.1](phase-1b-1.md) for implemented boundaries and limitations.
 
 ## Modules and dependencies
 

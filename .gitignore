@@ -35,6 +35,8 @@ logs/
 evidence-data/
 evidence-storage/
 uploads/
+*.ev1
+.writer.lock
 
 # Cryptographic material
 *.key

@@ -1,3 +1,11 @@
+vault:
+  evidence:
+    storage: ${VAULT_EVIDENCE_STORAGE:}
+    key-id: ${VAULT_EVIDENCE_KEY_ID:}
+    key-base64: ${VAULT_EVIDENCE_KEY_BASE64:}
+    max-bytes: ${VAULT_EVIDENCE_MAX_BYTES:10485760}
+    concurrent-uploads: ${VAULT_EVIDENCE_CONCURRENT_UPLOADS:2}
+
 spring:
   application:
     name: secure-digital-evidence-vault

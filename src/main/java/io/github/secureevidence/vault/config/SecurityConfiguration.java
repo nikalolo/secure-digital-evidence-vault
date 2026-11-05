@@ -20,7 +20,7 @@ public class SecurityConfiguration {
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/csrf", "/api/cases", "/api/cases/*").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/cases", "/api/cases/*/memberships").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/cases", "/api/cases/*/memberships", "/api/cases/*/evidence").authenticated()
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

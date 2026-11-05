@@ -4,9 +4,11 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
-Phase 0 is complete. Phase 1A adds PostgreSQL-backed identities, BCrypt HTTP Basic authentication with CSRF protection, investigation case metadata, and case-specific memberships. ADMIN has no automatic case access. Evidence, cryptography, custody transfers, and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
+Phase 0 and Phase 1A are complete. Phase 1B.1 adds bounded authenticated evidence ingestion, immutable SHA-256 acquisition facts, AES-256-GCM private storage, recoverable states and atomic initial custody/audit. ADMIN has no automatic case access. Downloads, custody transfers and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
 
 See [Phase 1A API, secure provisioning, TLS, and limitations](docs/phase-1a.md) before running the application. No accounts are created on normal startup.
+
+Normal server startup also requires an external evidence key and a pre-provisioned private directory. See [Phase 1B.1 API, key setup, ciphertext format, recovery and limitations](docs/phase-1b-1.md). Offline identity provisioning needs no evidence configuration.
 
 ## Planned first workflow
 
@@ -54,7 +56,7 @@ Compose reads `.env`; Java and Maven do not. Export `DB_URL`, `DB_USERNAME`, `DB
 .\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' spring-boot:run
 ```
 
-Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. V1 records the foundation; V2 creates identity, case, membership, and security-event tables with explicit runtime grants.
+Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. V1 records the foundation; V2 creates identity, case, membership and security events; V3 adds acquisition facts, encryption metadata, constrained ingestion state, ingestion events and initial custody with explicit runtime grants. V4 requires every new ingestion row to start unowned in STAGING, complementing V3's transition guards without changing existing evidence.
 
 ## Security scope
 

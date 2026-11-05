@@ -2,7 +2,9 @@
 
 ## Status and assets
 
-This is the overall security contract. Implemented Phase 1A identity/case controls and remaining limitations are documented in [phase-1a.md](phase-1a.md); evidence-related protections remain planned. Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys, and recoverable backups.
+Phase 1B.1 now implements authenticated acquisition, immutable digests, external-key AES-256-GCM, private encrypted storage and recoverable publication. See [implemented controls and limits](phase-1b-1.md) for resource bounds, AAD format, nonce reservations/budget, Windows durability limits, single-instance recovery and initial key management. Later protections below remain planned unless identified there as implemented.
+
+This is the overall security contract. Implemented identity/case controls are documented in [phase-1a.md](phase-1a.md) and evidence acquisition controls in [phase-1b-1.md](phase-1b-1.md). Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys and recoverable backups.
 
 The vault preserves and checks bytes received at ingestion. It cannot establish the truth of submitted material, prove pre-ingestion collection procedures, guarantee legal admissibility, or prevent an authorized recipient from copying downloaded content.
 

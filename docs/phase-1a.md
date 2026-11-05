@@ -1,5 +1,7 @@
 # Phase 1A: identities and authorized investigation cases
 
+This report describes the accepted Phase 1A baseline. Phase 1B.1 subsequently adds evidence ingestion and initial custody as documented in [phase-1b-1.md](phase-1b-1.md); statements below about absent evidence functionality refer to the Phase 1A checkpoint.
+
 Implemented scope: local identities, case creation, case metadata reads/lists, and additive case assignments. No evidence, cryptography, custody transfer, or reporting operations exist.
 
 ## Authentication and transport

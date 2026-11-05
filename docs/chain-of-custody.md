@@ -2,6 +2,8 @@
 
 ## Meaning and scope
 
+Phase 1B.1 implements only the immutable initial custody assignment to the submitting investigator, committed with READY and the ingestion audit. Full sequenced custody events and all transfer operations below remain planned; see [phase-1b-1.md](phase-1b-1.md).
+
 Custody means accountable responsibility for an evidence item inside the vault. It does not mean exclusive possession of its digital bytes, physical possession of the source device, or proof that copies do not exist. The vault remains the storage custodian; one active identified principal is the accountable application custodian for each acquired item.
 
 At successful ingestion, the submitting investigator becomes the initial custodian in the same database transaction that makes the evidence available. The application records `INGESTED` and the initial responsibility assignment. Claimed earlier collection is recorded as attributed provenance with separate claimed occurrence and server recording times, not invented as a witnessed vault event.
