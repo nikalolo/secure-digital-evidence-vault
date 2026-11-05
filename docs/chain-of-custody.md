@@ -2,6 +2,8 @@
 
 ## Meaning and scope
 
+Phase 1C implements the transfer protocol below. See [concrete APIs, 24-hour explicit expiry policy, version/sequence rules, permissions, database safeguards and limits](phase-1c.md). Initial assignments from earlier phases are preserved and represented as sequence zero; requests and resolutions append history atomically with current custody and audit. Earlier phase-only descriptions below are historical.
+
 Phase 1B.1 implements only the immutable initial custody assignment to the submitting investigator, committed with READY and the ingestion audit. Full sequenced custody events and all transfer operations below remain planned; see [phase-1b-1.md](phase-1b-1.md).
 
 Custody means accountable responsibility for an evidence item inside the vault. It does not mean exclusive possession of its digital bytes, physical possession of the source device, or proof that copies do not exist. The vault remains the storage custodian; one active identified principal is the accountable application custodian for each acquired item.

@@ -23,6 +23,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/cases", "/api/cases/*/memberships", "/api/cases/*/evidence").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/cases/*/evidence/*/download").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/cases/*/evidence/*/verify").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/cases/*/evidence/*/custody").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/cases/*/evidence/*/custody/requests", "/api/cases/*/evidence/*/custody/requests/*/*").authenticated()
                         .anyRequest().denyAll())
                 .httpBasic(b -> b.authenticationEntryPoint((request,response,exception) -> {
                     audits.ifAvailable(a -> a.rejected(request));

@@ -4,6 +4,8 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
+Phase 1C adds custody requests, acceptance, rejection, cancellation, explicit 24-hour expiry and immutable history. See [Phase 1C API, database safeguards and operational limits](docs/phase-1c.md). Current-custodian and named-recipient authorization are case-scoped; custody does not grant evidence-byte access. V6 is additive and preserves V1-V5 and existing encrypted evidence. Java 21 Maven clean verify passed all 117 tests (91 previous plus 26 custody cases) on 2026-11-05, with zero failures/errors/skips. Phase 1C is ready for final security review; earlier phase descriptions below are historical.
+
 Phase 0, Phase 1A and Phase 1B.1 are complete. Phase 1B.2 adds authorized downloads and independent integrity verification with append-only read auditing, building on bounded encrypted ingestion and immutable initial custody. ADMIN has no automatic case access. Custody transfers and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
 
 See [Phase 1B.2 endpoints, permissions, failure outcomes, audit semantics and limits](docs/phase-1b-2.md). GET `/api/cases/{caseId}/evidence/{evidenceId}/download` authenticates GCM and checks SHA-256 before releasing any bytes. POST on the corresponding `/verify` route requires CSRF and returns an integrity observation without plaintext. Explicit investigator/manager or analyst membership is required; AUDITOR cannot use either endpoint. Reads are limited to 16 MiB per object and two concurrent operations by default (`VAULT_EVIDENCE_CONCURRENT_READS`, range 1–8).

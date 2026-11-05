@@ -2,6 +2,8 @@
 
 ## Status and scope
 
+Phase 1C adds the [custody workflow](phase-1c.md) within this modular monolith. V6 provides current-state projections, immutable local sequences, and restricted database functions that serialize transitions and policy locks with required audit in one transaction. No evidence storage/cryptographic format or earlier migration changes are made. Transfers described as future work elsewhere below are now implemented within that phase's explicit scope.
+
 Phase 1B.2 now implements authorized retrieval and independent verification. Its [concrete read protocol](phase-1b-2.md) supersedes planned retrieval below: bounded synchronous plaintext delivery only after GCM/SHA-256 verification and committed release authorization, separate server write outcomes, V5 append-only read observations, and investigator/analyst case permissions. No read changes acquisition or custody. Earlier phase descriptions below are historical.
 
 Phase 1B.1 implemented acquisition. Its [concrete protocol](phase-1b-1.md) supersedes the planned ingestion protocol below: bounded plaintext memory, immutable reservation, exclusive encrypted object creation with force/read-back, logical STAGING -> READY publication without rename, and startup-only STAGING -> FAILED recovery. Initial custody and success audit commit with READY.
