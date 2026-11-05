@@ -2,11 +2,13 @@
 
 ## Status and scope
 
-Phase 1B.1 implements acquisition only. Its [concrete protocol](phase-1b-1.md) supersedes the planned ingestion protocol below: bounded plaintext memory, immutable reservation, exclusive encrypted object creation with force/read-back, logical STAGING -> READY publication without rename, and startup-only STAGING -> FAILED recovery. Initial custody and success audit commit with READY; retrieval remains planned.
+Phase 1B.2 now implements authorized retrieval and independent verification. Its [concrete read protocol](phase-1b-2.md) supersedes planned retrieval below: bounded synchronous plaintext delivery only after GCM/SHA-256 verification and committed release authorization, separate server write outcomes, V5 append-only read observations, and investigator/analyst case permissions. No read changes acquisition or custody. Earlier phase descriptions below are historical.
 
-This document specifies the overall architecture. Phase 1A implements identities, case metadata and membership; Phase 1B.1 implements evidence acquisition. Retrieval and subsequent workflows remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage and high availability are outside the initial scope.
+Phase 1B.1 implemented acquisition. Its [concrete protocol](phase-1b-1.md) supersedes the planned ingestion protocol below: bounded plaintext memory, immutable reservation, exclusive encrypted object creation with force/read-back, logical STAGING -> READY publication without rename, and startup-only STAGING -> FAILED recovery. Initial custody and success audit commit with READY.
 
-Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway owns versioned database migrations. The foundation is preserved. Identity, case and evidence services use parameterized JDBC and Spring transactions through V2/V3. See [Phase 1A](phase-1a.md) and [Phase 1B.1](phase-1b-1.md) for implemented boundaries and limitations.
+This document specifies the overall architecture. Phase 1A implements identities, case metadata and membership; Phase 1B.1 implements evidence acquisition; Phase 1B.2 implements retrieval and verification. Transfers and reporting remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage and high availability are outside the initial scope.
+
+Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway owns versioned database migrations through V5. The foundation is preserved. Identity, case and evidence services use parameterized JDBC and Spring transactions. See the phase reports for implemented boundaries and limitations.
 
 ## Modules and dependencies
 
@@ -60,7 +62,7 @@ Only `AVAILABLE` content may be retrieved. A retry with the same actor-scoped id
 
 Authorize every metadata, history, retrieval, verification, and reporting operation against its resource. Decrypt and validate the authentication tag and plaintext digest before releasing evidence bytes. Phase 1 uses a strict file-size and concurrency bound that permits verification in bounded memory; no plaintext temporary file or unauthenticated streaming response is allowed. Larger-file authenticated delivery requires a separately reviewed design.
 
-Return evidence as a download, without inline execution or shared caching. Record download authorization before releasing bytes; record server delivery completion or failure separately. Server completion does not prove client receipt. If required audit persistence fails, do not initiate evidence release.
+Return evidence as a download, without inline execution or shared caching. Record download authorization before releasing bytes; record server write completion or failure separately. Server completion does not prove client receipt. If required pre-release audit persistence fails, do not initiate evidence release. A failed terminal audit after writing emits a fixed alert; already released bytes cannot be recalled. See Phase 1B.2 for exact observation/error semantics and crash/transport limitations.
 
 Persist verification outcomes separately from ingestion state: `VERIFIED`, `MISMATCH`, `MISSING`, `AUTHENTICATION_FAILED`, or `ERROR`. A successful check is a time-specific observation, not a permanent guarantee. Failed validation blocks that retrieval and preserves the original and diagnostic history; it never silently replaces content or updates the baseline hash.
 

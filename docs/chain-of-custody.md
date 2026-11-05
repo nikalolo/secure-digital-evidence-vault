@@ -24,6 +24,8 @@ Custody does not itself grant access: the custodian must retain the necessary ca
 
 ## Access is not custody
 
+Phase 1B.2 implements download and verification observations in the separate V5 `evidence_read_event` table. These operations never update initial custody, acquisition facts or ingestion state. RELEASE_AUTHORIZED and SERVER_WRITE_COMPLETED describe server permission and writing only; neither constitutes transfer or recipient acknowledgment. Failed verification preserves the baseline and current custodian. See [read protocol and audit limitations](phase-1b-2.md).
+
 Reading metadata, downloading bytes, analyzing a copy, exporting a report, or checking integrity does not change the responsible custodian. Record these actions in audit/verification history. A combined case timeline may display them alongside custody events while retaining their distinct meanings.
 
 A download record describes server authorization and delivery outcome, not proof of client receipt or exclusive possession. External handover or physical-device transfer needs a future workflow with its own acknowledgments and supporting records.

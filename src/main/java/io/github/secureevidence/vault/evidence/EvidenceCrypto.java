@@ -52,9 +52,12 @@ public final class EvidenceCrypto {
             throw new GeneralSecurityException("Invalid encrypted evidence format");
         byte[] plaintext = cipher(Cipher.DECRYPT_MODE, evidence, content).doFinal(object,16,object.length-16);
         if (!sha256(plaintext).equals(evidence.sha256())) {
-            Arrays.fill(plaintext,(byte)0); throw new GeneralSecurityException("Integrity mismatch");
+            Arrays.fill(plaintext,(byte)0); throw new DigestMismatchException();
         }
         return plaintext;
+    }
+    public static final class DigestMismatchException extends GeneralSecurityException {
+        private DigestMismatchException() { super("Integrity mismatch"); }
     }
     private Cipher cipher(int mode, Evidence e, EvidenceContent c) throws GeneralSecurityException {
         if (c.formatVersion()!=1 || !keyId.equals(c.keyId())) throw new GeneralSecurityException("Key or format unavailable");

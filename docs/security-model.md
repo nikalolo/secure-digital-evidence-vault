@@ -2,6 +2,8 @@
 
 ## Status and assets
 
+Phase 1B.2 implements the [read controls](phase-1b-2.md): investigator/analyst case authorization, READY-only bounded retrieval, GCM and independent SHA-256 checks before release, CSRF-protected verification, no-store attachment responses, and append-only read/verification auditing. ADMIN and AUDITOR have no evidence-byte access. Acquisition and initial custody remain unchanged. Required pre-release auditing fails closed; unavailable post-write auditing emits a fixed alert because released bytes cannot be recalled. Filter rejection auditing is limited to syntactically valid evidence download/verify routes. Broader identity/filter monitoring remains planned.
+
 Phase 1B.1 now implements authenticated acquisition, immutable digests, external-key AES-256-GCM, private encrypted storage and recoverable publication. See [implemented controls and limits](phase-1b-1.md) for resource bounds, AAD format, nonce reservations/budget, Windows durability limits, single-instance recovery and initial key management. Later protections below remain planned unless identified there as implemented.
 
 This is the overall security contract. Implemented identity/case controls are documented in [phase-1a.md](phase-1a.md) and evidence acquisition controls in [phase-1b-1.md](phase-1b-1.md). Assets include original evidence, acquisition metadata, provenance statements, case membership, custody history, audit records, credentials, encryption keys and recoverable backups.

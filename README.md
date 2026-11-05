@@ -4,13 +4,17 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
-Phase 0 and Phase 1A are complete. Phase 1B.1 adds bounded authenticated evidence ingestion, immutable SHA-256 acquisition facts, AES-256-GCM private storage, recoverable states and atomic initial custody/audit. ADMIN has no automatic case access. Downloads, custody transfers and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
+Phase 0, Phase 1A and Phase 1B.1 are complete. Phase 1B.2 adds authorized downloads and independent integrity verification with append-only read auditing, building on bounded encrypted ingestion and immutable initial custody. ADMIN has no automatic case access. Custody transfers and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
+
+See [Phase 1B.2 endpoints, permissions, failure outcomes, audit semantics and limits](docs/phase-1b-2.md). GET `/api/cases/{caseId}/evidence/{evidenceId}/download` authenticates GCM and checks SHA-256 before releasing any bytes. POST on the corresponding `/verify` route requires CSRF and returns an integrity observation without plaintext. Explicit investigator/manager or analyst membership is required; AUDITOR cannot use either endpoint. Reads are limited to 16 MiB per object and two concurrent operations by default (`VAULT_EVIDENCE_CONCURRENT_READS`, range 1–8).
+
+Phase 1B.2 verification: Java 21 Maven `clean verify` passed all 89 tests on 2026-11-05 (66 baseline plus 23 new; zero failures/errors/skips), including PostgreSQL authorization, crypto failures, audit rollback, concurrency and populated V4-to-V5 read compatibility. Implementation awaits final security review.
 
 See [Phase 1A API, secure provisioning, TLS, and limitations](docs/phase-1a.md) before running the application. No accounts are created on normal startup.
 
 Normal server startup also requires an external evidence key and a pre-provisioned private directory. See [Phase 1B.1 API, key setup, ciphertext format, recovery and limitations](docs/phase-1b-1.md). Offline identity provisioning needs no evidence configuration.
 
-## Planned first workflow
+## Implemented first workflow
 
 An authenticated investigator uploads evidence into an assigned case. The vault preserves the acquired bytes in encrypted storage, records their SHA-256 digest and initial custody, and supports authorized retrieval and time-specific integrity verification with audit records.
 
@@ -57,6 +61,8 @@ Compose reads `.env`; Java and Maven do not. Export `DB_URL`, `DB_USERNAME`, `DB
 ```
 
 Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. V1 records the foundation; V2 creates identity, case, membership and security events; V3 adds acquisition facts, encryption metadata, constrained ingestion state, ingestion events and initial custody with explicit runtime grants. V4 requires every new ingestion row to start unowned in STAGING, complementing V3's transition guards without changing existing evidence.
+
+V5 adds append-only read audit/verification observations and a restricted shared-lock read-authorization function. It does not rewrite existing evidence or V1–V4.
 
 ## Security scope
 
