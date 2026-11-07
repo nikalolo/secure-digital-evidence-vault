@@ -74,17 +74,14 @@ public class CaseService {
     }
     private CaseMembership assignMembership(UUID caseId, UUID userId, Responsibility responsibility) {
         var actor = identities.current();
-        requireInvestigator(actor, caseId, "MEMBERSHIP_DENIED");
-        // Serializes membership grants for one case. No membership editing/revocation API in this slice.
+        // Grant serialization precedes policy locks; all are retained by this transaction.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(?)", caseId.getMostSignificantBits() ^ caseId.getLeastSignificantBits());
-        var grants = jdbc.queryForList("SELECT responsibility FROM vault.case_membership WHERE case_id=? AND user_id=? AND active", caseId, actor.id());
-        if (grants.isEmpty() || !"MANAGER".equals(grants.getFirst().get("responsibility"))) {
+        int policy = jdbc.queryForObject("SELECT vault.lock_membership_grant_authorization(?,?,?,?)",
+                Integer.class, caseId, actor.id(), userId, responsibility == null ? null : responsibility.name());
+        if (policy == 403) {
             throw new CaseDenial(actor.id(), caseId, "MEMBERSHIP_DENIED", HttpStatus.FORBIDDEN);
         }
-        if (userId == null || responsibility == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        var users = jdbc.queryForList("SELECT role FROM vault.user_identity WHERE id=? AND active", userId);
-        var role = responsibility == Responsibility.MANAGER ? "INVESTIGATOR" : responsibility.name();
-        if (users.isEmpty() || !role.equals(users.getFirst().get("role"))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (policy != 200) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM vault.case_membership WHERE case_id=? AND user_id=?)", Boolean.class, caseId, userId)))
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         audit(actor.id(), caseId, "MEMBERSHIP_ASSIGNED", userId);

@@ -2,6 +2,8 @@
 
 This report describes the accepted Phase 1A baseline. Phase 1B.1 subsequently adds evidence ingestion and initial custody as documented in [phase-1b-1.md](phase-1b-1.md); statements below about absent evidence functionality refer to the Phase 1A checkpoint.
 
+The later [membership authorization concurrency correction](membership-authorization-concurrency.md) adds V7 without changing V1-V6. Membership grants now lock actor/target identities in UUID order, then the manager membership, retaining SHARE locks through grant/audit commit. This closes the privileged policy-edit gap left by the original grant-only advisory lock. The linked report defines live single-row edits, multi-row maintenance restrictions, transaction guarantees and regression coverage; other Phase 1A operations are unchanged.
+
 Implemented scope: local identities, case creation, case metadata reads/lists, and additive case assignments. No evidence, cryptography, custody transfer, or reporting operations exist.
 
 ## Authentication and transport

@@ -47,6 +47,8 @@ Default deny. Require an active authenticated identity, a permitted operation, a
 
 Membership management requires a case-management grant and cannot grant capabilities outside the grantor's delegated scope. Initial provisioning must not permit public self-assignment. An identity administrator able to reset credentials or assign privileged roles remains security-sensitive; administrative actions are audited and not treated as independent adversary-resistant controls.
 
+Membership grants now retain PostgreSQL SHARE locks on actor/target identities (UUID order), then the actor's case membership, after the existing case advisory lock and through grant/audit commit. Privileged single-row revocation, deactivation and role/responsibility UPDATEs serialize with that final locked policy decision. Runtime mutation privileges remain unchanged through V7's read/lock-only helper. Privileged multi-row maintenance must quiesce/drain policy-sensitive traffic until a common ordering protocol covers existing custody/read helpers; see the [database mutation contract and regression report](membership-authorization-concurrency.md).
+
 Apply equivalent checks to lists, search results, metadata, histories, downloads, verification, exports, and transfer acceptance. Recheck authorization when committing an ingestion or transfer. Revocation prevents subsequent operations; it cannot recall already delivered bytes. Phase 1A uses HTTP Basic without session authentication, retained browser CSRF protection, and explicit offline provisioning; see [phase-1a.md](phase-1a.md) for TLS requirements and limitations.
 
 ## Evidence integrity and history guarantees
