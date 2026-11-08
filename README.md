@@ -32,6 +32,8 @@ Stack: Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA, Maven Wrapp
 
 ## Windows host build
 
+GitHub Actions runs Java 21 `clean verify` with PostgreSQL Testcontainers, resolved dependency vulnerability checks and redacted Git-history/source secret scanning. See [CI/security checks, local commands and failure diagnosis](docs/ci-security.md). GitHub-hosted execution must confirm the new workflow before relying on its status checks.
+
 Run from `D:\Projects\secure-digital-evidence-vault` in PowerShell with Java 21 and `JAVA_HOME` configured. Maven runs on the host, never inside Docker. Keep the wrapper distribution, dependency cache, and temporary downloads on D:
 
 ```powershell

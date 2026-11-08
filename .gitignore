@@ -58,6 +58,8 @@ temp/
 # Test output
 test-results/
 coverage/
+.ci-tools/
+__pycache__/
 
 # Docker local overrides
 docker-compose.override.yml
