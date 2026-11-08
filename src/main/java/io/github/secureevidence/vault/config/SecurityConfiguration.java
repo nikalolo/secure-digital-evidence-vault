@@ -22,6 +22,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/csrf", "/api/cases", "/api/cases/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/cases", "/api/cases/*/memberships", "/api/cases/*/evidence").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/cases/*/evidence/*/download").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/cases/*/evidence","/api/cases/*/evidence/*").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/cases/*/evidence/*/verify").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/cases/*/evidence/*/custody").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/cases/*/evidence/*/custody/requests", "/api/cases/*/evidence/*/custody/requests/*/*").authenticated()

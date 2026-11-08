@@ -2,6 +2,8 @@
 
 ## Status and assets
 
+[Evidence metadata discovery](evidence-metadata-discovery.md) exposes only READY acquisition metadata to active, role-compatible case investigators/managers, analysts and auditors. ADMIN remains excluded; AUDITOR has no byte access. Case-scoped keyset pages and details select explicit public DTO fields without storage or crypto access. Shared identity/membership locks and required append-only metadata audit commit precede successful responses. V8 adds only the index, hardened read/lock helper and separate audit table; V1-V7 and existing histories are preserved. Metadata filter/authentication/binding rejection auditing remains deliberately deferred as documented in the feature report.
+
 Phase 1C implements [custody transfer controls](phase-1c.md): READY-only, current-custodian requests, named-recipient acceptance/rejection, requester cancellation, explicit expiry and case-authorized history. Per-evidence serialization and shared policy locks protect atomic custody/history/audit updates. ADMIN has no bypass. Runtime custody tables have no direct write grants; fixed-search-path transition functions enforce invariants. Custody remains separate from byte access.
 
 Phase 1B.2 implements the [read controls](phase-1b-2.md): investigator/analyst case authorization, READY-only bounded retrieval, GCM and independent SHA-256 checks before release, CSRF-protected verification, no-store attachment responses, and append-only read/verification auditing. ADMIN and AUDITOR have no evidence-byte access. Acquisition and initial custody remain unchanged. Required pre-release auditing fails closed; unavailable post-write auditing emits a fixed alert because released bytes cannot be recalled. Filter rejection auditing is limited to syntactically valid evidence download/verify routes. Broader identity/filter monitoring remains planned.
@@ -43,7 +45,7 @@ Default deny. Require an active authenticated identity, a permitted operation, a
 | ADMIN | Manage identities and global roles; no implicit evidence download, case membership, or custody transfer authority. |
 | INVESTIGATOR | Create a case and receive its initial management membership; ingest/retrieve and manage assignments only where explicitly granted. Transfer requests additionally require current custody. |
 | ANALYST | Read and verify assigned case evidence where granted; cannot rewrite originals or assume custody merely by reading. |
-| AUDITOR | Read authorized audit/custody histories; no implicit evidence-byte access or authority to change records. |
+| AUDITOR | Read authorized acquisition metadata and audit/custody histories with an explicit compatible case grant; no evidence-byte access or authority to change records. |
 
 Membership management requires a case-management grant and cannot grant capabilities outside the grantor's delegated scope. Initial provisioning must not permit public self-assignment. An identity administrator able to reset credentials or assign privileged roles remains security-sensitive; administrative actions are audited and not treated as independent adversary-resistant controls.
 
