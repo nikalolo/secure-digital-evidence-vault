@@ -1,0 +1,21 @@
+:root {
+  color-scheme: dark;
+  --background: #0d121b;
+  --sidebar: #101620;
+  --surface: #141c28;
+  --surface-subtle: #121a25;
+  --surface-raised: #1b2635;
+  --border: #2a374a;
+  --text: #e5ecf5;
+  --muted: #a0aec0;
+  --accent: #95bdfb;
+  --accent-soft: #1b2c45;
+  --accent-border: #3b567c;
+  --focus: #c2d9ff;
+  --danger: #ff9f9f;
+  --warning: #e9c985;
+  --success: #94d3b2;
+  --radius: 8px;
+  --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+}
