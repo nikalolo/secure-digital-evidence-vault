@@ -4,6 +4,9 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
+Run the [isolated evidence lifecycle demo](docs/demo.md) for real HTTP acquisition,
+integrity checks, access-denied cases, custody transfer and verified retrieval.
+
 Evidence metadata discovery adds authenticated READY-only list/detail GET routes, explicit acquisition metadata DTOs, bounded keyset pagination and append-only metadata-access auditing. Explicit case investigators/managers, analysts and auditors can read metadata; ADMIN has no bypass and AUDITOR gains no byte access. Additive V8 preserves V1-V7, evidence bytes and custody workflows. See [API, pagination, permissions and limits](docs/evidence-metadata-discovery.md). Java 21 clean verify passed **172 tests** on 2026-11-08 (141 baseline plus 31 new), zero failures/errors/skips. Ready for security review; earlier checkpoints below are historical.
 
 Phase 1C adds custody requests, acceptance, rejection, cancellation, explicit 24-hour expiry and immutable history. See [Phase 1C API, database safeguards and operational limits](docs/phase-1c.md). Current-custodian and named-recipient authorization are case-scoped; custody does not grant evidence-byte access. V6 is additive and preserves V1-V5 and existing encrypted evidence. Java 21 Maven clean verify passed all 117 tests (91 previous plus 26 custody cases) on 2026-11-05, with zero failures/errors/skips. Phase 1C is ready for final security review; earlier phase descriptions below are historical.
