@@ -5,10 +5,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: 'list',
+  forbidOnly: true,
+  reporter: [['list'], ['json', { outputFile: 'test-results/browser.json' }]],
   use: {
     baseURL: 'http://127.0.0.1:5173',
-    channel: 'chrome',
+    channel: process.env.CI ? undefined : 'chrome',
     trace: 'off', screenshot: 'off', video: 'off',
   },
   projects: [

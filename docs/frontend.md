@@ -46,7 +46,13 @@ Preview serves the production build at **http://127.0.0.1:4173/**; it has no API
 proxy. Stop it with Ctrl+C. `npm test` runs Node proxy-policy tests followed by
 Playwright browser checks against a server it starts and stops itself. Leave port
 5173 free before testing. Tests use the installed **Google Chrome** channel; Chrome
-must be installed. No browser binary is downloaded by these commands. Browser
+must be installed. CI instead installs version-matched Chromium and its Ubuntu
+dependencies using Playwright, and selects it when `CI` is set. No browser binary
+is downloaded by the local commands above. Ignored XML/JSON reports support a
+fail-closed CI check requiring each of the five named tests in both desktop and
+mobile projects, with one passing execution per combination. Focused tests are
+forbidden locally and in CI. Missing, duplicate, skipped, failed or incomplete
+results are rejected; raw reports are not uploaded. Browser
 checks run at 1440x1000 and 390x844, cover every route with axe WCAG A/AA checks,
 direct entry/reload, breadcrumbs, history, keyboard focus, mobile dialog behavior,
 absence of API calls/storage, and denied proxy methods/paths/hosts. Automated
