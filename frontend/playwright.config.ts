@@ -8,7 +8,9 @@ export default defineConfig({
   forbidOnly: true,
   reporter: [['list'], ['json', { outputFile: 'test-results/browser.json' }]],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: 'https://127.0.0.1:5173',
+    // Only this isolated test context accepts the harness's ephemeral certificate.
+    ignoreHTTPSErrors: true,
     channel: process.env.CI ? undefined : 'chrome',
     trace: 'off', screenshot: 'off', video: 'off',
   },
@@ -17,8 +19,9 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ],
   webServer: {
-    command: 'node node_modules/vite/bin/vite.js',
-    url: 'http://127.0.0.1:5173',
+    command: 'node tests/https-test-server.mjs',
+    url: 'https://127.0.0.1:5173',
+    ignoreHTTPSErrors: true,
     reuseExistingServer: false,
     timeout: 30_000,
   },

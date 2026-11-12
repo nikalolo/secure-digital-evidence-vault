@@ -1,0 +1,146 @@
+export const supportedRoles = ['ADMIN', 'INVESTIGATOR', 'ANALYST', 'AUDITOR'] as const
+type Role = typeof supportedRoles[number]
+export type Identity = Readonly<{ id: string; username: string; roles: readonly Role[] }>
+type Snapshot = Readonly<{ status: 'anonymous' | 'authenticating' | 'authenticated'; identity: Identity | null }>
+type Failure = 'credentials' | 'forbidden' | 'unavailable' | 'cancelled' | 'transport'
+
+const messages: Record<Failure, string> = {
+  credentials: 'Sign-in failed. Check your credentials and try again.',
+  forbidden: 'The request was denied. Check your access before trying again.',
+  unavailable: 'Unable to complete the request. Check your connection or try again later.',
+  cancelled: 'The authentication context changed. Sign in again if needed.',
+  transport: 'Sign-in requires HTTPS. Use the trusted local HTTPS development server.',
+}
+
+export class AuthenticationError extends Error {
+  readonly code: Failure
+  constructor(code: Failure) { super(messages[code]); this.code = code; this.name = 'AuthenticationError' }
+}
+
+const hasControl = (value: string) => Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+
+function identityFrom(value: unknown): Identity {
+  const data = value as { id?: unknown; username?: unknown; roles?: unknown }
+  if (!data || typeof data.id !== 'string' || !data.id || typeof data.username !== 'string' ||
+      !data.username || !Array.isArray(data.roles) || !data.roles.length) throw new AuthenticationError('unavailable')
+  const roles = data.roles.map((entry: unknown) => {
+    const authority = (entry as { authority?: unknown } | null)?.authority
+    const role = typeof authority === 'string' ? authority.replace(/^ROLE_/, '') : ''
+    if (!supportedRoles.includes(role as Role)) throw new AuthenticationError('unavailable')
+    return role as Role
+  })
+  return Object.freeze({ id: data.id, username: data.username, roles: Object.freeze([...new Set(roles)]) })
+}
+
+// Credentials are never exposed through the observable snapshot, React state, or storage.
+export class AuthenticationClient {
+  #authorization: string | null = null
+  #generation = 0
+  #requests = new Set<AbortController>()
+  #listeners = new Set<() => void>()
+  #snapshot: Snapshot = Object.freeze({ status: 'anonymous', identity: null })
+  #send: typeof fetch
+  #isHttps: () => boolean
+
+  constructor(send: typeof fetch = (...args) => fetch(...args), isHttps: () => boolean = () => location.protocol === 'https:') {
+    this.#send = send
+    this.#isHttps = isHttps
+  }
+
+  getSnapshot = (): Snapshot => this.#snapshot
+  subscribe = (listener: () => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
+
+  #publish(status: Snapshot['status'], identity: Identity | null = null) {
+    this.#snapshot = Object.freeze({ status, identity })
+    this.#listeners.forEach(listener => listener())
+  }
+
+  signOut = () => {
+    this.#generation++
+    this.#authorization = null
+    this.#requests.forEach(request => request.abort())
+    this.#requests.clear()
+    this.#publish('anonymous')
+  }
+
+  #current(generation: number) {
+    if (generation !== this.#generation || !this.#authorization) throw new AuthenticationError('cancelled')
+  }
+
+  async #json(path: string, generation: number, options: RequestInit = {}): Promise<unknown> {
+    this.#current(generation)
+    const controller = new AbortController()
+    this.#requests.add(controller)
+    const timeout = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const headers = new Headers(options.headers)
+      headers.set('Authorization', this.#authorization!)
+      headers.set('Accept', 'application/json')
+      const response = await this.#send(path, { ...options, headers, signal: controller.signal,
+        // Identity needs only our explicit header. Omit browser-managed Basic
+        // credentials here so a 401 challenge cannot take over the login form.
+        mode: 'same-origin', credentials: path === '/api/auth/me' ? 'omit' : 'same-origin',
+        cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
+      this.#current(generation)
+      if (response.status === 401) { this.signOut(); throw new AuthenticationError('credentials') }
+      if (response.status === 403) throw new AuthenticationError('forbidden')
+      if (!response.ok) throw new AuthenticationError('unavailable')
+      const data: unknown = await response.json()
+      this.#current(generation)
+      return data
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error
+      this.#current(generation)
+      throw new AuthenticationError('unavailable')
+    } finally {
+      clearTimeout(timeout)
+      this.#requests.delete(controller)
+    }
+  }
+
+  async #token(generation: number): Promise<string> {
+    const data = await this.#json('/api/auth/csrf', generation) as { headerName?: unknown; token?: unknown }
+    if (!data || data.headerName !== 'X-CSRF-TOKEN' || typeof data.token !== 'string' ||
+        !data.token || data.token.length > 4096 || /\s/.test(data.token) || hasControl(data.token)) throw new AuthenticationError('unavailable')
+    return data.token
+  }
+
+  async login(username: string, password: string): Promise<void> {
+    this.signOut()
+    const generation = this.#generation
+    try {
+      if (!this.#isHttps()) throw new AuthenticationError('transport')
+      if (!username || !password || username.includes(':') || hasControl(username) || hasControl(password)) throw new AuthenticationError('credentials')
+      const bytes = new TextEncoder().encode(`${username}:${password}`)
+      this.#authorization = `Basic ${btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))}`
+      bytes.fill(0)
+      username = ''; password = ''
+      this.#publish('authenticating')
+      const identity = identityFrom(await this.#json('/api/auth/me', generation))
+      await this.#token(generation)
+      this.#current(generation)
+      this.#publish('authenticated', identity)
+    } catch (error) {
+      if (generation === this.#generation) this.signOut()
+      throw error instanceof AuthenticationError ? error : new AuthenticationError('unavailable')
+    }
+  }
+
+  // Future API workflows must await this result before changing their own state.
+  // Every unsafe call gets a fresh session-bound token and is sent exactly once.
+  async request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: BodyInit; headers?: HeadersInit } = {}): Promise<T> {
+    if (!/^\/api\/[A-Za-z0-9/_-]+(?:\?[^#\\\s]*)?$/.test(path) || this.#snapshot.status !== 'authenticated') throw new AuthenticationError('forbidden')
+    const generation = this.#generation
+    const method = options.method ?? 'GET'
+    const headers = new Headers(options.headers)
+    // Callers cannot supply authentication or stale CSRF state.
+    headers.delete('X-CSRF-TOKEN')
+    if (method !== 'GET') headers.set('X-CSRF-TOKEN', await this.#token(generation))
+    this.#current(generation)
+    const data = await this.#json(path, generation, { ...options, method, headers }) as T
+    this.#current(generation)
+    return data
+  }
+}
+
+export const authentication = new AuthenticationClient()

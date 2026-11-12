@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isAllowedBackendRequest } from '../config/proxy-policy.ts'
+import { isAllowedLocalRequest } from '../config/local-boundary.ts'
 
 const c = '00000000-0000-0000-0000-000000000001'
 const e = '00000000-0000-0000-0000-000000000002'
+
+test('explicit host and origin checks remain strict on HTTP and HTTPS', () => {
+  for (const https of [true, false]) {
+    const origin = `${https ? 'https' : 'http'}://127.0.0.1:5173`
+    assert.ok(isAllowedLocalRequest('127.0.0.1:5173', origin, 5173, https))
+    assert.ok(isAllowedLocalRequest('127.0.0.1:5173', undefined, 5173, https))
+    for (const host of [undefined, 'untrusted.invalid', 'localhost:5173', '127.0.0.1:4173']) assert.ok(!isAllowedLocalRequest(host, origin, 5173, https))
+    for (const other of ['null', 'https://untrusted.invalid', `${origin}.untrusted.invalid`, 'http://127.0.0.1:5173']) {
+      if (other !== origin) assert.ok(!isAllowedLocalRequest('127.0.0.1:5173', other, 5173, https))
+    }
+  }
+})
 
 test('only supported read routes pass the foundation proxy policy', () => {
   for (const path of ['/actuator/health', '/api/auth/me', '/api/auth/csrf', '/api/cases', `/api/cases/${c}`,
