@@ -53,6 +53,15 @@ Membership grants now retain PostgreSQL SHARE locks on actor/target identities (
 
 Apply equivalent checks to lists, search results, metadata, histories, downloads, verification, exports, and transfer acceptance. Recheck authorization when committing an ingestion or transfer. Revocation prevents subsequent operations; it cannot recall already delivered bytes. Phase 1A uses HTTP Basic without session authentication, retained browser CSRF protection, and explicit offline provisioning; see [phase-1a.md](phase-1a.md) for TLS requirements and limitations.
 
+The [frontend authentication client](frontend.md) sends explicit Basic credentials
+from private application memory and requires identity plus CSRF bootstrap before
+showing protected routes. It persists neither credentials nor CSRF tokens. Trusted
+same-origin HTTPS preserves the separate Secure/HttpOnly/SameSite=Strict CSRF
+cookie. Client route guards grant no server authorization. Local sign-out clears
+application state and cancels pending requests; it cannot invalidate server
+credentials, clear browser-managed Basic authentication caches or undo accepted
+operations. Business workflow integration remains outside this frontend milestone.
+
 ## Evidence integrity and history guarantees
 
 - SHA-256 records the digest of the plaintext bytes actually acquired. Verification compares against that preserved baseline; hashing does not establish source authenticity.

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Opt-in real browser/auth acceptance; disposable PostgreSQL, no business workflows."""
+import argparse
+import base64
+import json
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from demo import (ROOT, IMAGE, LABEL, Client, DemoFailure, check_java, child_environment,
+                  cleanup_resources, command, private_directory, require)
+from process_cleanup import run_browser
+
+
+def record_browser_result(result, runtime):
+    # Never persist captured browser/driver output: optional driver debugging can
+    # contain protocol arguments, including synthetic passwords and CSRF values.
+    stage = next((stage for stage in ("HTTPS startup", "browser startup", "real Basic challenge",
+                 "identity and CSRF bootstrap", "secure cookie attributes", "CSRF session renewal",
+                 "local sign-out", "account switch", "refresh")
+                 if f"failed at {stage};" in result.stderr), "unknown")
+    summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
+    (runtime / "browser.log").write_text(summary, encoding="utf-8")
+    require(result.returncode == 0, f"Real browser authentication failed at {stage}")
+
+
+def run(jar, java):
+    require(jar.is_file(), "Build the executable application JAR first")
+    check_java(java)
+    # Never connect the test frontend to an already running API or frontend.
+    for port in (8080, 5173):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+    command(["docker", "image", "inspect", IMAGE])
+    parent = ROOT / "tmp"
+    parent.mkdir(exist_ok=True)
+    runtime = Path(tempfile.mkdtemp(prefix="vault-frontend-auth-", dir=parent))
+    private_directory(runtime)
+    storage = runtime / "storage"
+    private_directory(storage)
+    print(f"Private runtime diagnostics: {runtime}", flush=True)
+    run_id = uuid.uuid4().hex
+    name = "vault-demo-" + run_id
+    env = child_environment()
+    database = {"POSTGRES_DB": "evidence_vault", "POSTGRES_USER": "vault_admin",
+                "POSTGRES_PASSWORD": secrets.token_urlsafe(32), "DB_USERNAME": "vault_runtime",
+                "DB_PASSWORD": secrets.token_urlsafe(32), "DB_MIGRATION_USERNAME": "vault_migrator",
+                "DB_MIGRATION_PASSWORD": secrets.token_urlsafe(32)}
+    app_env = {**env, **{key: value for key, value in database.items() if key.startswith("DB_")}}
+    process = None
+    try:
+        args = ["docker", "run", "--detach", "--rm", "--pull=never", "--name", name,
+                "--label", f"{LABEL}={run_id}", "--publish", "127.0.0.1::5432",
+                "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,noexec,size=512m",
+                "--mount", f"type=bind,source={ROOT / 'docker/postgres/init.sql'},target=/docker-entrypoint-initdb.d/10-vault.sql,readonly"]
+        for key in database:
+            args.extend(["--env", key])
+        container = command(args + [IMAGE], env={**env, **database})
+        require(re.fullmatch(r"[0-9a-f]{64}", container), "Unexpected container identity")
+        port = command(["docker", "port", container, "5432/tcp"])
+        require(re.fullmatch(r"127\.0\.0\.1:[0-9]+", port), "Database must bind to loopback")
+        app_env["DB_URL"] = f"jdbc:postgresql://{port}/evidence_vault"
+        for _ in range(60):
+            ready = subprocess.run(["docker", "exec", container, "pg_isready", "-h", "127.0.0.1",
+                                    "-U", "vault_admin", "-d", "evidence_vault"], capture_output=True, timeout=10)
+            if ready.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise DemoFailure("Isolated PostgreSQL readiness timed out")
+        credentials = []
+        for username, role in (("synthetic-admin", "ADMIN"), ("synthetic-investigator", "INVESTIGATOR")):
+            password = secrets.token_urlsafe(32)
+            credentials.append({"username": username, "password": password, "role": role})
+            provision = {**app_env, "VAULT_PROVISION_ENABLED": "true", "SPRING_MAIN_WEB_APPLICATION_TYPE": "none",
+                         "VAULT_PROVISION_USERNAME": username, "VAULT_PROVISION_ROLE": role, "VAULT_PROVISION_PASSWORD": password}
+            with (runtime / f"provision-{role.lower()}.log").open("wb") as log:
+                result = subprocess.run([java, "-jar", str(jar)], env=provision, stdout=log,
+                                        stderr=subprocess.STDOUT, timeout=120, cwd=ROOT)
+            require(result.returncode == 0, "Synthetic provisioning failed; inspect private log")
+        print("PASS: isolated synthetic identity provisioning", flush=True)
+        app_env.update({"VAULT_EVIDENCE_STORAGE": str(storage), "VAULT_EVIDENCE_KEY_ID": "ephemeral-auth-test",
+                        "VAULT_EVIDENCE_KEY_BASE64": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
+                        "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8080", "SESSION_COOKIE_SECURE": "true"})
+        app_log = runtime / "application.log"
+        with app_log.open("wb") as log:
+            process = subprocess.Popen([java, "-jar", str(jar)], env=app_env, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT)
+        for _ in range(120):
+            require(process.poll() is None, "Application exited; inspect private log")
+            if not re.search(r"Tomcat started on port 8080\b", app_log.read_text(encoding="utf-8", errors="replace")):
+                time.sleep(1)
+                continue
+            try:
+                if Client("http://127.0.0.1:8080").json("GET", "/actuator/health") == {"status": "UP"}:
+                    break
+            except DemoFailure:
+                pass
+            time.sleep(1)
+        else:
+            raise DemoFailure("Backend readiness timed out")
+        print("PASS: backend ready with Secure cookies enabled", flush=True)
+        # Private pipe only; no credentials in argv, environment, fixtures or reports.
+        # No imported test code or children can run until Python has attached the
+        # runner to its ownership scope and releases the one-byte stdin gate.
+        bootstrap = ("import {readSync} from 'node:fs'; const gate=Buffer.alloc(1);"
+                     "if(readSync(0,gate,0,1,null)!==1||gate[0]!==33)process.exit(1);"
+                     "await import('./tests/integration/authentication.mjs')")
+        result = run_browser(["node", "--input-type=module", "--eval", bootstrap],
+                             cwd=ROOT / "frontend", env=env,
+                             input_text='!' + json.dumps(credentials), timeout=120)
+        record_browser_result(result, runtime)
+        print("PASS: real HTTPS browser authentication, Basic challenge, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+    finally:
+        cleanup_resources(process, name, run_id, sys.exception())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jar", type=Path, default=ROOT / "target/secure-digital-evidence-vault-0.0.1-SNAPSHOT.jar")
+    parser.add_argument("--java", default="java")
+    options = parser.parse_args()
+    try:
+        run(options.jar.resolve(), options.java)
+    except (DemoFailure, OSError, subprocess.SubprocessError) as error:
+        message = str(error) if isinstance(error, DemoFailure) else type(error).__name__
+        raise SystemExit(f"Frontend authentication acceptance failed: {message}") from None

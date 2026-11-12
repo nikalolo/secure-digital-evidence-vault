@@ -93,6 +93,14 @@ main { width: 100%; max-width: 1450px; margin: 0 auto; padding: 30px 42px 60px; 
 .mobile-menu-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 30px; }
 .mobile-menu-heading h2 { margin: 0; }
 .muted { color: var(--muted); font-size: 12px; }
+.identity-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.identity-summary { font-size: 12px; overflow-wrap: anywhere; }
+.login-panel { max-width: 540px; margin: 24px auto; padding: 28px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.login-panel form { display: flex; flex-direction: column; gap: 12px; margin: 24px 0; }
+.login-panel label { font-size: 14px; font-weight: 600; }
+.login-panel input { width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; background: var(--background); color: var(--text); font: inherit; }
+.login-panel [role="alert"] { color: var(--danger); }
+.button:disabled { opacity: .65; cursor: default; }
 @media (max-width: 1150px) { .overview-panel { grid-template-columns: 1fr; } .workflow { border-left: 0; border-top: 1px solid var(--border); } .area-grid { grid-template-columns: 1fr; } .area-card p { margin-bottom: 12px; } .card-icon { margin-bottom: 12px; } }
 @media (max-width: 899px) { .sidebar { display: none; } .workspace { margin-left: 0; } .menu-button { display: inline-flex; } .topbar { padding: 14px 24px; } main { padding: 24px 24px 40px; } .footer { margin: 0 24px; } .overview-panel { grid-template-columns: 1fr 1fr; } .workflow { border-left: 1px solid var(--border); border-top: 0; } }
 @media (max-width: 620px) { .header-title { display: none; } .page-heading { display: block; } .phase-tag { margin-top: 16px; } .overview-panel, .security-grid { grid-template-columns: 1fr; } .overview-copy, .workflow { padding: 24px; } .workflow { border-left: 0; border-top: 1px solid var(--border); } .section-heading { align-items: flex-start; } .footer { flex-direction: column; gap: 6px; } .state { padding: 36px 20px; } .page-links .button { width: 100%; } }

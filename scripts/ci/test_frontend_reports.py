@@ -19,12 +19,59 @@ TITLES = (
     "resizing an open mobile menu restores focus to desktop navigation",
     "skip link reaches main content and proxy rejects mutations and unsupported routes",
 )
-GOOD_XML = '<testsuite><testcase name="one"/><testcase name="two"/></testsuite>'
+NODE_TITLES = {
+    'auth-client.test.ts': (
+        'authentication commits only after real-contract identity and CSRF bootstrap',
+        'incorrect credentials and 401 clear identity and credentials',
+        'generic 5xx and network failures expose fixed safe messages',
+        'incomplete CSRF bootstrap and unsupported identity fail closed',
+        'local sign-out aborts pending requests and prevents further authenticated calls',
+        'late login and old-account 401 cannot restore or clear a new identity',
+        'late response bodies and CSRF bootstrap cannot revive a signed-out context',
+        'each unsafe request refreshes CSRF with the session cookie and overwrites caller tokens',
+        'unsafe failures including ambiguous network loss and 403 are never retried',
+        'CSRF refresh failure never sends an unsafe request',
+        'new clients require credentials and external or malformed request targets are refused',
+        'HTTP transport and Basic delimiter/control injection are refused before sending',
+    ),
+    'proxy.test.ts': (
+        'explicit host and origin checks remain strict on HTTP and HTTPS',
+        'only supported read routes pass the foundation proxy policy',
+        'unsupported, malformed, and external targets are denied',
+    ),
+    'process-cleanup.test.ts': (
+        'owned frontend shutdown waits for confirmed exit',
+        'frontend termination failures fail acceptance without raw diagnostics',
+        'frontend shutdown timeout fails acceptance',
+        'browser close failure still attempts frontend shutdown',
+        'browser close timeout still attempts frontend shutdown',
+        'nonzero frontend exits are rejected and already closed children are not signalled',
+    ),
+}
+
+
+def node_report(prefix='/fixture/frontend/tests/'):
+    root = ET.Element('testsuites')
+    for file, titles in NODE_TITLES.items():
+        for title in titles:
+            ET.SubElement(root, 'testcase', {'name': title, 'file': prefix + file,
+                                          'classname': 'test', 'time': '0.001'})
+    return root
+
+
+GOOD_XML = ET.tostring(node_report(), encoding='unicode')
+AUTHENTICATION_TITLES = (
+    "protected routes and refresh require explicit credentials without persistence",
+    "keyboard login and safe failure feedback are accessible",
+    "server and network failures do not reveal response details",
+    "local sign-out clears identity and prevents back navigation from exposing protected screens",
+    "CSRF bootstrap gates protected screens and cancelled sign-in rejects late identity",
+)
 INVALID = (ValueError, KeyError, TypeError, OSError)
 
 
 def valid_report():
-    return {
+    report = {
         "config": {
             "forbidOnly": True, "shard": None,
             "projects": [{"id": name, "name": name, "repeatEach": 1, "retries": 0}
@@ -41,9 +88,16 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 10, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 20, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
+    authentication = copy.deepcopy(report["suites"][0])
+    authentication["title"] = authentication["file"] = "authentication.spec.ts"
+    for spec, title in zip(authentication["specs"], AUTHENTICATION_TITLES, strict=True):
+        spec["file"] = "authentication.spec.ts"
+        spec["title"] = title
+    report["suites"].append(authentication)
+    return report
 
 
 class FrontendReportsTests(unittest.TestCase):
@@ -71,6 +125,15 @@ class FrontendReportsTests(unittest.TestCase):
     def test_complete_report_passes(self):
         self.write_report()
         check_reports(self.root)
+
+    def test_authentication_suite_and_each_project_are_required(self):
+        self.report["suites"].pop()
+        self.reject()
+        for index in range(len(AUTHENTICATION_TITLES)):
+            for project in (0, 1):
+                self.report = valid_report()
+                self.report["suites"][1]["specs"][index]["tests"].pop(project)
+                self.reject()
 
     def test_required_desktop_test_missing_despite_passing_stats(self):
         self.report["suites"][0]["specs"][0]["tests"].pop(0)
@@ -162,7 +225,7 @@ class FrontendReportsTests(unittest.TestCase):
     def test_failed_spec_or_inconsistent_stats(self):
         self.report["suites"][0]["specs"][0]["ok"] = False
         self.reject()
-        for field, value in (("expected", 9), ("expected", 11), ("skipped", 1),
+        for field, value in (("expected", 19), ("expected", 21), ("skipped", 1),
                              ("unexpected", 1), ("flaky", 1)):
             with self.subTest(field=field, value=value):
                 self.report = valid_report()
@@ -198,9 +261,8 @@ class FrontendReportsTests(unittest.TestCase):
     def test_proxy_gate_remains_fail_closed(self):
         self.write_report()
         for xml in ('<testsuite/>', '<testsuite>',
-                    '<testsuite><testcase/><testcase><skipped/></testcase></testsuite>',
-                    '<testsuite><testcase/><testcase><failure/></testcase></testsuite>',
-                    '<testsuite><testcase/><testcase><error/></testcase></testsuite>'):
+                    '<testsuite>' + '<testcase/>' * 14 + '</testsuite>',
+                    '<testsuites>' + '<testcase name="unrelated-duplicate"/>' * 21 + '</testsuites>'):
             with self.subTest(xml=xml):
                 self.proxy.write_text(xml, encoding="utf-8")
                 with self.assertRaises((ValueError, ET.ParseError)):
@@ -208,6 +270,67 @@ class FrontendReportsTests(unittest.TestCase):
         self.proxy.unlink()
         with self.assertRaises(OSError):
             check_reports(self.root)
+
+    def reject_node(self, root):
+        self.write_report()
+        self.proxy.write_text(ET.tostring(root, encoding='unicode'), encoding='utf-8')
+        with self.assertRaises(INVALID):
+            check_reports(self.root)
+
+    def test_node_paths_support_windows_and_ubuntu(self):
+        self.write_report()
+        for prefix in ('C:\\fixture\\frontend\\tests\\', '/home/runner/work/vault/frontend/tests/', 'tests/'):
+            self.proxy.write_text(ET.tostring(node_report(prefix), encoding='unicode'), encoding='utf-8')
+            check_reports(self.root)
+
+    def test_each_node_identity_is_required_once(self):
+        for index in range(21):
+            with self.subTest(index=index):
+                root = node_report()
+                root.remove(root[index])
+                self.reject_node(root)
+                root = node_report()
+                root[index] = copy.deepcopy(root[(index + 1) % 21])
+                self.reject_node(root)
+                root = node_report()
+                root.append(copy.deepcopy(root[index]))
+                self.reject_node(root)
+                root = node_report()
+                root[index].set('name', 'unrelated replacement')
+                self.reject_node(root)
+
+    def test_node_skips_failures_errors_and_unknown_results_are_rejected(self):
+        for tag in ('skipped', 'failure', 'error', 'system-out'):
+            root = node_report()
+            ET.SubElement(root[0], tag)
+            self.reject_node(root)
+        root = node_report()
+        ET.SubElement(root, 'error')
+        self.reject_node(root)
+        root = node_report()
+        root.set('failures', '1')
+        self.reject_node(root)
+        root = node_report()
+        root[0].text = 'skipped'
+        self.reject_node(root)
+
+    def test_incomplete_or_misattributed_node_results_are_rejected(self):
+        for attribute in ('name', 'file', 'classname', 'time'):
+            root = node_report()
+            del root[0].attrib[attribute]
+            self.reject_node(root)
+        for file in ('other.test.ts', '/fixture/not-tests/auth-client.test.ts', '/fixture/tests/other.test.ts'):
+            root = node_report()
+            root[0].set('file', file)
+            self.reject_node(root)
+        for duration in ('', 'NaN', 'Infinity', '-1', 'invalid'):
+            root = node_report()
+            root[0].set('time', duration)
+            self.reject_node(root)
+        for key, value in (('status', 'skipped'), ('result', 'failed'), ('classname', 'other')):
+            root = node_report()
+            root[0].set(key, value)
+            self.reject_node(root)
 
     def test_cli_output_is_sanitized(self):
         script = Path(__file__).with_name("frontend_reports.py").resolve()

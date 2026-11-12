@@ -1,5 +1,11 @@
 # Evidence lifecycle demo
 
+For authentication-only browser acceptance with Secure cookies enabled, use
+[`scripts/demo/frontend_auth.py`](../scripts/demo/frontend_auth.py) as described in
+[the frontend guide](frontend.md#isolated-real-backend-acceptance). It uses its own
+disposable environment and performs no case, evidence or custody operations.
+The lifecycle harness below remains a separate HTTP-only demonstration.
+
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.
 It uses generated accounts and a small synthetic file, never real credentials or
 investigation data. No frontend, production configuration, application code or

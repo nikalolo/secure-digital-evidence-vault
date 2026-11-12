@@ -1,5 +1,6 @@
 """Fail closed on missing, skipped or incomplete frontend tests; print no report data."""
 import json
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -18,6 +19,70 @@ EXPECTED_TESTS = frozenset(
     ("foundation.spec.ts", (), title, project)
     for title in EXPECTED_TITLES for project in REQUIRED_PROJECTS
 )
+AUTHENTICATION_TITLES = (
+    "protected routes and refresh require explicit credentials without persistence",
+    "keyboard login and safe failure feedback are accessible",
+    "server and network failures do not reveal response details",
+    "local sign-out clears identity and prevents back navigation from exposing protected screens",
+    "CSRF bootstrap gates protected screens and cancelled sign-in rejects late identity",
+)
+EXPECTED_TESTS |= frozenset(
+    ("authentication.spec.ts", (), title, project)
+    for title in AUTHENTICATION_TITLES for project in REQUIRED_PROJECTS
+)
+
+# Node 24's JUnit reporter emits flat <testcase name/classname/file/time/>
+# entries inside <testsuites>; passed cases have no child result elements.
+EXPECTED_NODE_TESTS = frozenset({
+    ('auth-client.test.ts', title) for title in (
+        'authentication commits only after real-contract identity and CSRF bootstrap',
+        'incorrect credentials and 401 clear identity and credentials',
+        'generic 5xx and network failures expose fixed safe messages',
+        'incomplete CSRF bootstrap and unsupported identity fail closed',
+        'local sign-out aborts pending requests and prevents further authenticated calls',
+        'late login and old-account 401 cannot restore or clear a new identity',
+        'late response bodies and CSRF bootstrap cannot revive a signed-out context',
+        'each unsafe request refreshes CSRF with the session cookie and overwrites caller tokens',
+        'unsafe failures including ambiguous network loss and 403 are never retried',
+        'CSRF refresh failure never sends an unsafe request',
+        'new clients require credentials and external or malformed request targets are refused',
+        'HTTP transport and Basic delimiter/control injection are refused before sending',
+    )
+} | {
+    ('proxy.test.ts', title) for title in (
+        'explicit host and origin checks remain strict on HTTP and HTTPS',
+        'only supported read routes pass the foundation proxy policy',
+        'unsupported, malformed, and external targets are denied',
+    )
+} | {
+    ('process-cleanup.test.ts', title) for title in (
+        'owned frontend shutdown waits for confirmed exit',
+        'frontend termination failures fail acceptance without raw diagnostics',
+        'frontend shutdown timeout fails acceptance',
+        'browser close failure still attempts frontend shutdown',
+        'browser close timeout still attempts frontend shutdown',
+        'nonzero frontend exits are rejected and already closed children are not signalled',
+    )
+})
+
+
+def check_node_report(root: ET.Element) -> None:
+    require(root.tag == 'testsuites' and not root.attrib)
+    require(not root.text or root.text.isspace())
+    seen = set()
+    for case in root:
+        require(case.tag == 'testcase' and len(case) == 0)
+        require(not case.text or case.text.isspace())
+        require(set(case.attrib) == {'name', 'file', 'classname', 'time'})
+        require(case.attrib.get('classname') == 'test')
+        file = case.attrib['file'].replace('\\', '/')
+        require(len(file.split('/')) >= 2 and file.split('/')[-2] == 'tests')
+        identity = (file.split('/')[-1], case.attrib['name'])
+        require(identity in EXPECTED_NODE_TESTS and identity not in seen)
+        duration = float(case.attrib['time'])
+        require(math.isfinite(duration) and duration >= 0)
+        seen.add(identity)
+    require(seen == EXPECTED_NODE_TESTS)
 
 
 def require(condition: bool) -> None:
@@ -83,11 +148,7 @@ def check_browser_report(report: dict) -> None:
 
 def check_reports(directory: Path) -> None:
     root = ET.parse(directory / "proxy-results.xml").getroot()
-    cases = list(root.iter("testcase"))
-    if len(cases) < 2 or any(
-        node.tag in {"skipped", "failure", "error"} for node in root.iter()
-    ):
-        raise ValueError("Proxy tests incomplete")
+    check_node_report(root)
     report = json.loads((directory / "test-results/browser.json").read_text(encoding="utf-8"))
     check_browser_report(report)
 

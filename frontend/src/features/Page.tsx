@@ -59,7 +59,7 @@ function Dashboard() {
     <div className="area-grid">
       <Link className="area-card" to="/cases"><span className="card-icon" aria-hidden="true">▤</span><h3>Investigation cases <span aria-hidden="true">↗</span></h3><p>Case context, membership grants, and evidence discovery.</p><span className="card-status">Preview available</span></Link>
       <Link className="area-card" to="/security"><span className="card-icon" aria-hidden="true">◇</span><h3>Security information <span aria-hidden="true">↗</span></h3><p>Access boundaries, integrity semantics, and supported scope.</p><span className="card-status">Read the boundaries</span></Link>
-      <Link className="area-card" to="/login"><span className="card-icon" aria-hidden="true">↗</span><h3>Identity and access <span aria-hidden="true">↗</span></h3><p>Authentication is the next integration milestone.</p><span className="card-status">Not connected</span></Link>
+      <Link className="area-card" to="/login"><span className="card-icon" aria-hidden="true">↗</span><h3>Identity and access <span aria-hidden="true">↗</span></h3><p>Your authenticated identity and roles appear in the header. Local sign-out clears this application’s memory.</p><span className="card-status">Authentication connected</span></Link>
     </div>
   </>
 }
@@ -73,6 +73,6 @@ function Security() {
       <section className="info-card"><span className="eyebrow">Custody</span><h2>Responsibility is explicit</h2><p>A pending transfer does not change the custodian. Downloading evidence does not transfer custody or prove physical receipt.</p></section>
       <section className="info-card"><span className="eyebrow">Audit scope</span><h2>History has a defined scope</h2><p>The backend exposes custody events, not a general audit-query API. Append-only runtime controls are not independent tamper evidence against privileged operators.</p></section>
     </div>
-    <UnavailableState title="Live security information is not connected">Identity inspection and aggregate health are not connected. A general audit browser requires additional backend APIs.</UnavailableState>
+    <UnavailableState title="Security monitoring is not connected">Identity inspection is connected. Aggregate health and a general audit browser are not connected. Local sign-out does not invalidate server credentials or clear the browser’s internal Basic authentication cache.</UnavailableState>
   </>
 }

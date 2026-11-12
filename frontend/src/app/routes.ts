@@ -1,6 +1,6 @@
 export const pages = [
   { path: '/', title: 'Dashboard', section: 'Workspace', description: 'A focused workspace for cases, evidence, and accountable custody.', kind: 'dashboard' },
-  { path: '/login', title: 'Login', section: 'Access', description: 'Authentication will connect this workspace to your vault identity.', note: 'Login is not connected. No credentials are collected or stored in this foundation.', kind: 'login' },
+  { path: '/login', title: 'Login', section: 'Access', description: 'Sign in with your vault identity.', note: 'Credentials remain in private application memory. Refresh or local sign-out requires credentials again.', kind: 'login' },
   { path: '/cases', title: 'Investigation cases', section: 'Workspace', description: 'Organize evidence within the boundaries of an investigation.', note: 'Case discovery is not connected. No case records have been requested.', kind: 'cases' },
   { path: '/cases/new', title: 'Create case', section: 'Cases', description: 'Begin an investigation with an attributed case record.', note: 'Case creation is not connected. No information can be submitted.', kind: 'create' },
   { path: '/cases/:caseId', title: 'Case details', section: 'Cases', description: 'The investigation context for evidence and case access.', note: 'Case details are not connected. This route does not confirm that a case exists or that you have access.', kind: 'case' },

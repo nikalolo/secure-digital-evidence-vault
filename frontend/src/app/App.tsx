@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
-import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
 import { pages } from './routes'
 import { Page } from '../features/Page'
+import { authentication } from '../auth/client'
+import { Login } from '../auth/Login'
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   return <nav aria-label="Primary navigation">
@@ -21,6 +23,7 @@ function Brand() {
 }
 
 export function App() {
+  const { identity } = useSyncExternalStore(authentication.subscribe, authentication.getSnapshot)
   const dialog = useRef<HTMLDialogElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const restoreMenuFocus = useRef(true)
@@ -28,6 +31,12 @@ export function App() {
   const breakpointClosure = useRef(false)
   const location = useLocation()
   const closeMenu = () => dialog.current?.close()
+
+  useEffect(() => {
+    // Also clear memory when the document enters the back/forward cache.
+    window.addEventListener('pagehide', authentication.signOut)
+    return () => window.removeEventListener('pagehide', authentication.signOut)
+  }, [])
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 900px)')
@@ -44,18 +53,26 @@ export function App() {
   return <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <aside className="sidebar" ref={desktopNavigation}><Brand /><Navigation />
-      <div className="sidebar-note"><span className="small-label">FRONTEND FOUNDATION</span><p>Interface preview</p><span>Backend integration is not connected.</span></div>
+      <div className="sidebar-note"><span className="small-label">AUTHENTICATION</span><p>Private browser context</p><span>Business workflows remain previews.</span></div>
     </aside>
     <div className="workspace">
       <header className="topbar">
         <div className="header-context"><button className="button menu-button" type="button" ref={menuButton} aria-haspopup="dialog" onClick={() => { restoreMenuFocus.current = true; dialog.current?.showModal() }}>Menu</button>
           <span className="header-title">Secure Digital Evidence Vault</span></div>
-        <span className="connection-badge"><span aria-hidden="true" />Not connected</span>
+        <div className="identity-controls">
+          <span className="connection-badge"><span aria-hidden="true" />{identity ? 'Authenticated' : 'Signed out'}</span>
+          {identity && <><span className="identity-summary">{identity.username} · {identity.roles.join(', ')}</span>
+            <button className="button" type="button" onClick={authentication.signOut}>Local sign-out</button></>}
+        </div>
       </header>
       <main id="main-content" tabIndex={-1} key={location.pathname}>
-        <Routes>{pages.map(page => <Route key={page.path} path={page.path} element={<Page page={page} />} />)}</Routes>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          {pages.filter(page => page.path !== '/login').map(page => <Route key={page.path} path={page.path}
+            element={identity ? <Page page={page} /> : <Navigate to="/login" replace />} />)}
+        </Routes>
       </main>
-      <footer className="footer"><span>Evidence integrity · Explicit access · Accountable custody</span><span>Foundation / 01</span></footer>
+      <footer className="footer"><span>Evidence integrity · Explicit access · Accountable custody</span><span>Authentication / 02</span></footer>
     </div>
     <dialog ref={dialog} className="mobile-menu" aria-labelledby="menu-title"
       onKeyDown={event => {
@@ -74,7 +91,7 @@ export function App() {
       }}>
       <div className="mobile-menu-heading"><h2 id="menu-title">Navigation</h2><button className="button" type="button" onClick={closeMenu} autoFocus>Close menu</button></div>
       <Navigation onNavigate={() => { restoreMenuFocus.current = false; closeMenu() }} />
-      <p className="muted">Frontend foundation. Backend not connected.</p>
+      <p className="muted">Authentication connected. Business workflows remain previews.</p>
     </dialog>
   </>
 }
