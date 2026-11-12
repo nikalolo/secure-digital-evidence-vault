@@ -19,6 +19,39 @@ defaults:
     shell: bash
 
 jobs:
+  frontend:
+    name: Frontend verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24.22.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        run: npm ci
+      - name: Audit all frontend dependencies
+        run: npm audit
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Production build
+        run: npm run build
+      - name: Install version-matched Chromium and Ubuntu dependencies
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Proxy and browser accessibility tests
+        run: npm test
+      - name: Require complete test reports with zero skips
+        run: python3 ../scripts/ci/frontend_reports.py
+
   verify:
     name: Java 21 clean verify
     runs-on: ubuntu-24.04

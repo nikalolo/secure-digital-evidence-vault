@@ -4,6 +4,11 @@ A planned Java backend for secure digital evidence acquisition, controlled retri
 
 ## Project status
 
+The local [frontend foundation](docs/frontend.md) provides a React + TypeScript
+shell, accessible navigation, and explicitly disconnected page previews. See the
+guide for exact installation, startup, and verification commands. Authentication
+and backend API integration are not implemented in this milestone.
+
 Run the [isolated evidence lifecycle demo](docs/demo.md) for real HTTP acquisition,
 integrity checks, access-denied cases, custody transfer and verified retrieval.
 

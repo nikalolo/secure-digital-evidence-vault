@@ -1,6 +1,34 @@
 # CI and security checks
 
-The `CI` workflow runs on every push and pull request, manual dispatch, and Monday at 06:23 UTC. There are no path filters. Three independent jobs must pass: `Java 21 clean verify`, `Dependency vulnerabilities`, and `Secrets in history and worktree`. Configure all three as required checks in repository branch protection/rulesets after their first successful hosted run. A repository administrator must enable Actions; fork pull requests may need GitHub's normal first-contributor approval.
+The `CI` workflow runs on every push and pull request, manual dispatch, and Monday at 06:23 UTC. There are no path filters. Four independent jobs must pass: `Frontend verification`, `Java 21 clean verify`, `Dependency vulnerabilities`, and `Secrets in history and worktree`. Configure all four as required checks in repository branch protection/rulesets after their first successful hosted run. A repository administrator must enable Actions; fork pull requests may need GitHub's normal first-contributor approval.
+
+## Frontend verification
+
+The independent `Frontend verification` job uses Ubuntu 24.04 and Node 24.22.0
+(major 24, satisfying the frontend engine floor). SHA-pinned checkout/setup-node
+actions inherit only `contents: read`; checkout credentials are not persisted.
+Setup-node caches npm's download cache keyed by `frontend/package-lock.json`, not
+node_modules, credentials, browser state or test reports.
+
+From `frontend/`, CI runs `npm ci`, `npm audit` (all scopes/severities), typecheck,
+lint, production build, `npx --no-install playwright install --with-deps chromium`,
+and `npm test`. CI uses Playwright's version-matched Chromium; local tests retain
+installed Chrome. No Java backend, database, secrets or service containers are
+needed. Installation, audit, build and test errors fail the job. Retries are off,
+focused browser tests fail locally and in CI. `scripts/ci/frontend_reports.py`
+preserves the two-test proxy floor and requires the exact five reviewed browser
+test identities in `foundation.spec.ts` in both `desktop` and `mobile` projects.
+Each combination must execute once and pass, with no skips, failures, flaky
+results, report errors or inconsistent statistics. Missing/duplicate/unknown
+identities, missing projects, incomplete reports, sharding, repeats and retries
+are rejected. The reported configuration must enable `forbidOnly`; a focused
+run therefore fails even if every remaining test passes. Update the explicit
+identity/project contract only for a reviewed coverage change.
+
+Local XML/JSON reports are ignored and never uploaded; traces, video and screenshots
+remain disabled. No frontend artifact upload step exists. Add the new job as a
+required check after its first successful hosted execution. Local Windows results
+do not establish Ubuntu browser installation or GitHub cache behavior.
 
 ## Verification contract
 
