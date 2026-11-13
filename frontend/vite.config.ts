@@ -13,16 +13,16 @@ const proxy = {
 
 function localBoundary(): Plugin {
   const install = (server: ViteDevServer, port: number) => {
-    const allowed = (host: string | undefined, origin: string | undefined) =>
-      isAllowedLocalRequest(host, origin, port, Boolean(server.config.server.https))
+    const allowed = (headers: import('node:http').IncomingHttpHeaders) =>
+      isAllowedLocalRequest(headers.host, headers.origin, port, Boolean(server.config.server.https), headers[':authority'])
     server.middlewares.use((request, response, next) => {
-      if (!allowed(request.headers.host ?? request.headers[':authority'] as string | undefined, request.headers.origin)) {
+      if (!allowed(request.headers)) {
         response.writeHead(403, { 'Cache-Control': 'no-store' }); response.end(); return
       }
       next()
     })
     server.httpServer?.prependListener('upgrade', (request, socket) => {
-      if (!allowed(request.headers.host, request.headers.origin)) socket.destroy()
+      if (!allowed(request.headers)) socket.destroy()
     })
   }
   return {
@@ -30,7 +30,7 @@ function localBoundary(): Plugin {
     configureServer(server) { install(server, 5173) },
     configurePreviewServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (!isAllowedLocalRequest(request.headers.host, request.headers.origin, 4173, false)) {
+        if (!isAllowedLocalRequest(request.headers.host, request.headers.origin, 4173, false, request.headers[':authority'])) {
           response.writeHead(403, { 'Cache-Control': 'no-store' }); response.end(); return
         }
         next()

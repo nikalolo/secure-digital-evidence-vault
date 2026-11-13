@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 # Update only alongside a reviewed change to the browser suite/configuration.
 REQUIRED_PROJECTS = frozenset({"desktop", "mobile"})
 EXPECTED_TITLES = (
+    'real HTTPS HTTP2 requests validate Host authority and Origin independently',
     "every route supports direct entry, accessible landmarks, and honest placeholders",
     "navigation, active state, breadcrumbs, and browser history work",
     "mobile dialog traps focus, closes with Escape, and restores focus",
@@ -30,6 +31,19 @@ EXPECTED_TESTS |= frozenset(
     ("authentication.spec.ts", (), title, project)
     for title in AUTHENTICATION_TITLES for project in REQUIRED_PROJECTS
 )
+CASE_TITLES = (
+    'case listing and details support keyboard navigation mobile layout and accessible fields',
+    'case loading empty results and the nonpaginated 100-case limit are explicit',
+    'case list and details handle 401 403 404 server and network failures safely',
+    'case retry rechecks server access and malformed identifiers never send a request',
+    'late case detail responses cannot replace a newer route or revive an unmounted list',
+    'sign-out during pending case reads clears all case state and rejects late responses',
+    'account switching during case requests and after loaded data prevents cross-account leakage',
+)
+EXPECTED_TESTS |= frozenset(
+    ('cases.spec.ts', (), title, project)
+    for title in CASE_TITLES for project in REQUIRED_PROJECTS
+)
 
 # Node 24's JUnit reporter emits flat <testcase name/classname/file/time/>
 # entries inside <testsuites>; passed cases have no child result elements.
@@ -50,6 +64,7 @@ EXPECTED_NODE_TESTS = frozenset({
     )
 } | {
     ('proxy.test.ts', title) for title in (
+        'HTTP2 Host and authority must each match the exact local boundary',
         'explicit host and origin checks remain strict on HTTP and HTTPS',
         'only supported read routes pass the foundation proxy policy',
         'unsupported, malformed, and external targets are denied',
@@ -62,6 +77,16 @@ EXPECTED_NODE_TESTS = frozenset({
         'browser close failure still attempts frontend shutdown',
         'browser close timeout still attempts frontend shutdown',
         'nonzero frontend exits are rejected and already closed children are not signalled',
+    )
+} | {
+    ('cases-api.test.ts', title) for title in (
+        'case reads use exact GET contracts with private authentication and no caching',
+        'empty and capped case arrays preserve server ordering without invented pagination',
+        'case 401 clears authentication while 403 and 404 preserve safe denial distinctions',
+        'case network server and malformed responses fail safely without retry',
+        'case payload validation rejects incomplete mismatched duplicate and over-limit data',
+        'sign-out aborts pending case list and detail responses including late bodies',
+        'account switching rejects old case successes failures and bodies without clearing the new account',
     )
 })
 

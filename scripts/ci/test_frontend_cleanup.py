@@ -1,6 +1,7 @@
 """Process ownership, timeout and failure regressions; synthetic child processes only."""
 import os
 import json
+from email.message import Message
 from pathlib import Path
 import select
 import signal
@@ -108,6 +109,51 @@ class RunnerTests(unittest.TestCase):
             written = runtime.__truediv__.return_value.write_text.call_args.args[0]
             self.assertNotIn('private-', written)
             self.assertEqual(written, 'FAIL: browser acceptance at refresh\n' if code else 'PASS: browser acceptance and owned process cleanup\n')
+
+
+class CaseFixtureTests(unittest.TestCase):
+    def fixture(self, cookie='JSESSIONID=synthetic-session; Secure; HttpOnly; SameSite=Strict', token=None):
+        case = {'id': '00000000-0000-0000-0000-000000000001', 'title': 'Synthetic case',
+                'description': 'Synthetic description', 'responsibleInvestigator': '00000000-0000-0000-0000-000000000002',
+                'createdBy': '00000000-0000-0000-0000-000000000002', 'createdAt': '2026-11-13T09:00:00Z'}
+        headers = Message()
+        headers['Set-Cookie'] = cookie
+        client = mock.Mock()
+        token = token if token is not None else {'headerName': 'X-CSRF-TOKEN', 'token': 'synthetic-token'}
+        client.call.side_effect = [(json.dumps(token).encode(), headers), (json.dumps(case).encode(), Message())]
+        return client, case
+
+    def test_case_fixture_pairs_fresh_csrf_and_secure_cookie_without_disabling_server_controls(self):
+        client, case = self.fixture()
+        self.assertEqual(frontend_auth.seed_case(client), case)
+        self.assertEqual(client.call.call_args_list[0], mock.call('GET', '/api/auth/csrf'))
+        args, kwargs = client.call.call_args_list[1]
+        self.assertEqual(args[:3], ('POST', '/api/cases', 201))
+        self.assertEqual(args[4], {'Content-Type': 'application/json', 'Cookie': 'JSESSIONID=synthetic-session',
+                                  'X-CSRF-TOKEN': 'synthetic-token'})
+        self.assertEqual(kwargs, {'csrf': False})  # Explicit fresh token already supplied above.
+
+    def test_case_fixture_rejects_incomplete_cookie_and_csrf_contract_before_post(self):
+        for cookie in ('', 'JSESSIONID=synthetic; HttpOnly; SameSite=Strict',
+                       'JSESSIONID=synthetic; Secure; SameSite=Strict', 'JSESSIONID=synthetic; Secure; HttpOnly; SameSite=Lax'):
+            client, _ = self.fixture(cookie=cookie)
+            with self.assertRaises(DemoFailure):
+                frontend_auth.seed_case(client)
+            self.assertEqual(client.call.call_count, 1)
+        for token in ({}, {'headerName': 'Authorization', 'token': 'synthetic-token'}, {'headerName': 'X-CSRF-TOKEN', 'token': ''}):
+            client, _ = self.fixture(token=token)
+            with self.assertRaises(DemoFailure):
+                frontend_auth.seed_case(client)
+            self.assertEqual(client.call.call_count, 1)
+
+    def test_case_acceptance_failure_stage_never_retains_raw_driver_diagnostics(self):
+        runtime = mock.MagicMock()
+        result = subprocess.CompletedProcess([], 1, stdout='private-response-marker',
+            stderr='private-auth-marker\nReal browser authentication acceptance failed at case native authentication challenge; no raw diagnostics emitted.')
+        with self.assertRaisesRegex(DemoFailure, '^Real browser authentication failed at case native authentication challenge$'):
+            frontend_auth.record_browser_result(result, runtime)
+        self.assertEqual(runtime.__truediv__.return_value.write_text.call_args.args[0],
+                         'FAIL: browser acceptance at case native authentication challenge\n')
 
 
 class WindowsJobTests(unittest.TestCase):

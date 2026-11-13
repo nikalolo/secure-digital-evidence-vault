@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in real browser/auth acceptance; disposable PostgreSQL, no business workflows."""
+"""Opt-in real browser/auth and case-read acceptance; disposable PostgreSQL."""
 import argparse
 import base64
 import json
@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import uuid
+from http.cookies import SimpleCookie
 from pathlib import Path
 
 from demo import (ROOT, IMAGE, LABEL, Client, DemoFailure, check_java, child_environment,
@@ -18,11 +19,40 @@ from demo import (ROOT, IMAGE, LABEL, Client, DemoFailure, check_java, child_env
 from process_cleanup import run_browser
 
 
+def seed_case(client):
+    # Vite forwards this same Secure session cookie over the trusted loopback
+    # backend hop. The fixture explicitly pairs it with a freshly issued CSRF
+    # token; server cookie flags and CSRF enforcement stay enabled.
+    data, headers = client.call("GET", "/api/auth/csrf")
+    token = json.loads(data)
+    cookies = SimpleCookie()
+    for value in headers.get_all("Set-Cookie", []):
+        cookies.load(value)
+    session = cookies.get("JSESSIONID")
+    require(session is not None and session["secure"] and session["httponly"]
+            and session["samesite"].lower() == "strict", "Fixture requires secure CSRF session")
+    require(token.get("headerName") == "X-CSRF-TOKEN" and isinstance(token.get("token"), str)
+            and token["token"], "Fixture CSRF contract mismatch")
+    data, _ = client.call("POST", "/api/cases", 201,
+        json.dumps({"title": "Synthetic browser case", "description": "Synthetic private case description"}).encode(),
+        {"Content-Type": "application/json", "Cookie": f"JSESSIONID={session.value}",
+         "X-CSRF-TOKEN": token["token"]}, csrf=False)
+    case = json.loads(data)
+    require(set(case) == {"id", "title", "description", "responsibleInvestigator", "createdBy", "createdAt"},
+            "Fixture case contract mismatch")
+    require(str(uuid.UUID(case["id"])) == case["id"], "Fixture case identity mismatch")
+    return case
+
+
 def record_browser_result(result, runtime):
     # Never persist captured browser/driver output: optional driver debugging can
     # contain protocol arguments, including synthetic passwords and CSRF values.
     stage = next((stage for stage in ("HTTPS startup", "browser startup", "real Basic challenge",
                  "identity and CSRF bootstrap", "secure cookie attributes", "CSRF session renewal",
+                 "case discovery", "case details", "case missing 404", "case missing 404 body",
+                 "case nonmember sign-in", "case nonmember list", "case nonmember 404", "case nonmember 404 body",
+                 "case hidden 404", "case stale response",
+                 "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
     summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
@@ -105,6 +135,8 @@ def run(jar, java):
         else:
             raise DemoFailure("Backend readiness timed out")
         print("PASS: backend ready with Secure cookies enabled", flush=True)
+        case = seed_case(Client("http://127.0.0.1:8080", credentials[1]["username"], credentials[1]["password"]))
+        print("PASS: synthetic case fixture through authenticated CSRF-protected API", flush=True)
         # Private pipe only; no credentials in argv, environment, fixtures or reports.
         # No imported test code or children can run until Python has attached the
         # runner to its ownership scope and releases the one-byte stdin gate.
@@ -113,9 +145,10 @@ def run(jar, java):
                      "await import('./tests/integration/authentication.mjs')")
         result = run_browser(["node", "--input-type=module", "--eval", bootstrap],
                              cwd=ROOT / "frontend", env=env,
-                             input_text='!' + json.dumps(credentials), timeout=120)
+                             input_text='!' + json.dumps({"accounts": credentials, "case": case,
+                                 "missingId": str(uuid.uuid4()), "container": container}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, Basic challenge, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, case contracts/isolation, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

@@ -2,11 +2,12 @@ export const supportedRoles = ['ADMIN', 'INVESTIGATOR', 'ANALYST', 'AUDITOR'] as
 type Role = typeof supportedRoles[number]
 export type Identity = Readonly<{ id: string; username: string; roles: readonly Role[] }>
 type Snapshot = Readonly<{ status: 'anonymous' | 'authenticating' | 'authenticated'; identity: Identity | null }>
-type Failure = 'credentials' | 'forbidden' | 'unavailable' | 'cancelled' | 'transport'
+type Failure = 'credentials' | 'forbidden' | 'notFound' | 'unavailable' | 'cancelled' | 'transport'
 
 const messages: Record<Failure, string> = {
   credentials: 'Sign-in failed. Check your credentials and try again.',
   forbidden: 'The request was denied. Check your access before trying again.',
+  notFound: 'The requested resource is unavailable or you do not have access.',
   unavailable: 'Unable to complete the request. Check your connection or try again later.',
   cancelled: 'The authentication context changed. Sign in again if needed.',
   transport: 'Sign-in requires HTTPS. Use the trusted local HTTPS development server.',
@@ -76,14 +77,17 @@ export class AuthenticationClient {
       const headers = new Headers(options.headers)
       headers.set('Authorization', this.#authorization!)
       headers.set('Accept', 'application/json')
+      const needsSession = path === '/api/auth/csrf' || (options.method !== undefined && options.method !== 'GET')
       const response = await this.#send(path, { ...options, headers, signal: controller.signal,
-        // Identity needs only our explicit header. Omit browser-managed Basic
-        // credentials here so a 401 challenge cannot take over the login form.
-        mode: 'same-origin', credentials: path === '/api/auth/me' ? 'omit' : 'same-origin',
+        // Reads authenticate through our explicit header. Browser-managed Basic
+        // credentials can intercept a 401 with native UI. Only CSRF bootstrap
+        // and unsafe commands need the session cookie; keep it on those calls.
+        mode: 'same-origin', credentials: needsSession ? 'same-origin' : 'omit',
         cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
       this.#current(generation)
       if (response.status === 401) { this.signOut(); throw new AuthenticationError('credentials') }
       if (response.status === 403) throw new AuthenticationError('forbidden')
+      if (response.status === 404) throw new AuthenticationError('notFound')
       if (!response.ok) throw new AuthenticationError('unavailable')
       const data: unknown = await response.json()
       this.#current(generation)

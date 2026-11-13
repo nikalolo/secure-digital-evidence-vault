@@ -1,9 +1,12 @@
 # Evidence lifecycle demo
 
-For authentication-only browser acceptance with Secure cookies enabled, use
+For authentication and read-only case browser acceptance with Secure cookies enabled, use
 [`scripts/demo/frontend_auth.py`](../scripts/demo/frontend_auth.py) as described in
 [the frontend guide](frontend.md#isolated-real-backend-acceptance). It uses its own
-disposable environment and performs no case, evidence or custody operations.
+disposable environment, seeds one synthetic case through the CSRF-protected API,
+and verifies real case reads, denials and account isolation. Fixture-only SQL
+deactivation exercises the real Basic 401 challenge. It performs no frontend
+mutations, evidence or custody operations.
 The lifecycle harness below remains a separate HTTP-only demonstration.
 
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.

@@ -116,6 +116,7 @@ test('each unsafe request refreshes CSRF with the session cookie and overwrites 
     await client.request('/api/future-command', { method, headers: { 'X-CSRF-TOKEN': 'synthetic-stale', Authorization: 'ignored' }, body: '{}' })
     const last = calls.at(-1)!
     assert.equal(last.init.method, method)
+    assert.equal(last.init.credentials, 'same-origin')
     assert.ok(new Headers(last.init.headers).get('X-CSRF-TOKEN') === `synthetic-token-${refresh}`)
     assert.ok(new Headers(last.init.headers).get('Authorization')?.startsWith('Basic '))
   }

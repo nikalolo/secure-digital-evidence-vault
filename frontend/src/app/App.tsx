@@ -53,7 +53,7 @@ export function App() {
   return <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <aside className="sidebar" ref={desktopNavigation}><Brand /><Navigation />
-      <div className="sidebar-note"><span className="small-label">AUTHENTICATION</span><p>Private browser context</p><span>Business workflows remain previews.</span></div>
+      <div className="sidebar-note"><span className="small-label">AUTHENTICATION</span><p>Private browser context</p><span>Read-only cases connected.</span></div>
     </aside>
     <div className="workspace">
       <header className="topbar">
@@ -72,7 +72,7 @@ export function App() {
             element={identity ? <Page page={page} /> : <Navigate to="/login" replace />} />)}
         </Routes>
       </main>
-      <footer className="footer"><span>Evidence integrity · Explicit access · Accountable custody</span><span>Authentication / 02</span></footer>
+      <footer className="footer"><span>Evidence integrity · Explicit access · Accountable custody</span><span>Case discovery / 03A</span></footer>
     </div>
     <dialog ref={dialog} className="mobile-menu" aria-labelledby="menu-title"
       onKeyDown={event => {
@@ -91,7 +91,7 @@ export function App() {
       }}>
       <div className="mobile-menu-heading"><h2 id="menu-title">Navigation</h2><button className="button" type="button" onClick={closeMenu} autoFocus>Close menu</button></div>
       <Navigation onNavigate={() => { restoreMenuFocus.current = false; closeMenu() }} />
-      <p className="muted">Authentication connected. Business workflows remain previews.</p>
+      <p className="muted">Read-only cases connected. Evidence and custody remain previews.</p>
     </dialog>
   </>
 }
