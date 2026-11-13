@@ -2,7 +2,7 @@ export const pages = [
   { path: '/', title: 'Dashboard', section: 'Workspace', description: 'A focused workspace for cases, evidence, and accountable custody.', kind: 'dashboard' },
   { path: '/login', title: 'Login', section: 'Access', description: 'Sign in with your vault identity.', note: 'Credentials remain in private application memory. Refresh or local sign-out requires credentials again.', kind: 'login' },
   { path: '/cases', title: 'Investigation cases', section: 'Workspace', description: 'Discover cases available to your current account.', kind: 'cases' },
-  { path: '/cases/new', title: 'Create case', section: 'Cases', description: 'Begin an investigation with an attributed case record.', note: 'Case creation is not connected. No information can be submitted.', kind: 'create' },
+  { path: '/cases/new', title: 'Create case', section: 'Cases', description: 'Begin an investigation with an attributed case record.', kind: 'create' },
   { path: '/cases/:caseId', title: 'Case details', section: 'Cases', description: 'Read the investigation record authorized by the server.', kind: 'case' },
   { path: '/cases/:caseId/membership', title: 'Membership grant', section: 'Cases', description: 'Add case responsibility through an authorized manager.', note: 'Membership grants are not connected. The backend supports additive grants using a known user UUID; it does not expose a membership roster or removal API.', kind: 'membership' },
   { path: '/cases/:caseId/evidence', title: 'Evidence discovery', section: 'Evidence', description: 'Explore the immutable acquisition facts of published evidence.', note: 'Evidence discovery is not connected. No evidence records have been requested.', kind: 'evidenceList' },

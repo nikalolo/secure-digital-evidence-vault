@@ -21,6 +21,14 @@ TITLES = (
     "skip link reaches main content and proxy rejects mutations and unsupported routes",
 )
 NODE_TITLES = {
+    'create-case.test.ts': ('creation sends exact fields once with fresh CSRF private Basic and session cookie',
+ 'creation validates backend field boundaries blank semantics NUL and empty description',
+ 'creation maps 400 401 403 404 and 409 without exposing server bodies or retrying',
+ 'creation treats server network unexpected status and malformed success as uncertain without '
+ 'retry',
+ 'creation CSRF refresh rejection never sends a POST',
+ 'creation sign-out aborts pending POST and rejects late headers and bodies',
+ 'creation account switching rejects stale successes errors bodies and CSRF before POST'),
     'cases-api.test.ts': (
         'case reads use exact GET contracts with private authentication and no caching',
         'empty and capped case arrays preserve server ordering without invented pagination',
@@ -45,6 +53,7 @@ NODE_TITLES = {
         'HTTP transport and Basic delimiter/control injection are refused before sending',
     ),
     'proxy.test.ts': (
+        'native Basic challenge suppression is limited to explicit Basic cookie-bearing UI denials',
         'HTTP2 Host and authority must each match the exact local boundary',
         'explicit host and origin checks remain strict on HTTP and HTTPS',
         'only supported read routes pass the foundation proxy policy',
@@ -90,6 +99,16 @@ CASE_TITLES = (
 )
 
 
+CREATION_TITLES = ('creation keyboard success navigates to confirmed details and refreshes discovery accessibly on '
+ 'mobile',
+ 'creation missing invalid and long fields have accessible feedback without extra business rules',
+ 'creation pending submission prevents duplicates and unmounted responses cannot navigate',
+ 'creation handles permission CSRF validation conflict server network and malformed outcomes '
+ 'without retry',
+ 'creation CSRF refresh failure blocks POST and noninvestigators cannot use the form',
+ 'creation sign-out and account switch reject late POST success and unauthorized responses')
+
+
 def valid_report():
     report = {
         "config": {
@@ -108,7 +127,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 36, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 48, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -129,6 +148,14 @@ def valid_report():
             } for name in ('desktop', 'mobile')],
         } for title in CASE_TITLES],
     })
+    creation = copy.deepcopy(report['suites'][-1])
+    creation.update(title='create-case.spec.ts', file='create-case.spec.ts')
+    creation['specs'] = []
+    for title in CREATION_TITLES:
+        spec = copy.deepcopy(report['suites'][-1]['specs'][0])
+        spec.update(title=title, file='create-case.spec.ts')
+        creation['specs'].append(spec)
+    report['suites'].append(creation)
     return report
 
 
@@ -153,6 +180,30 @@ class FrontendReportsTests(unittest.TestCase):
 
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
+
+    def test_every_creation_browser_identity_is_required_and_cannot_be_skipped(self):
+        for index in range(len(CREATION_TITLES)):
+            for project in range(2):
+                for missing in (True, False):
+                    self.report = valid_report()
+                    spec = self.report['suites'][-1]['specs'][index]
+                    if missing:
+                        del spec['tests'][project]
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_creation_node_identity_is_required_and_cannot_be_skipped(self):
+        for title in NODE_TITLES['create-case.test.ts']:
+            for missing in (True, False):
+                root = node_report()
+                case = next(case for case in root if case.attrib['name'] == title)
+                if missing:
+                    root.remove(case)
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.proxy.write_text(ET.tostring(root, encoding='unicode'), encoding='utf-8')
+                self.reject()
 
     def test_complete_report_passes(self):
         self.write_report()

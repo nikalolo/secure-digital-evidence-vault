@@ -36,7 +36,12 @@ try {
   const protocol = await context.newCDPSession(page)
   let nativeChallenges = 0
   let monitorFailed = false
+  let deactivateNextCreation = false
   protocol.on('Fetch.requestPaused', event => {
+    if (deactivateNextCreation && event.request.method === 'POST' && new URL(event.request.url).pathname === '/api/cases') {
+      deactivateNextCreation = false
+      try { setInvestigatorActive(false) } catch { monitorFailed = true }
+    }
     void protocol.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => { monitorFailed = true })
   })
   protocol.on('Fetch.authRequired', event => {
@@ -45,7 +50,12 @@ try {
       authChallengeResponse: { response: 'CancelAuth' } }).catch(() => { monitorFailed = true })
   })
   const paths = []
-  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) paths.push(new URL(request.url()).pathname) })
+  let creationPosts = 0
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/')) paths.push(path)
+    if (path === '/api/cases' && request.method() === 'POST') creationPosts++
+  })
   const login = async (account, password = account.password) => {
     await page.getByLabel('Username', { exact: true }).fill(account.username)
     await page.getByLabel('Password', { exact: true }).fill(password)
@@ -127,10 +137,75 @@ try {
     return data.headerName === 'X-CSRF-TOKEN' && typeof data.token === 'string' && data.token.length > 0
   }))
   require((await context.cookies())[0].value !== session)
+  stage = 'case creation validation and CSRF'
+  const basic = account => `Basic ${Buffer.from(`${account.username}:${account.password}`).toString('base64')}`
+  const tokenFor = async account => {
+    // Exercise browser cookie handling, including Secure/HttpOnly/Strict, rather
+    // than the separate APIRequestContext cookie implementation.
+    const data = await page.evaluate(async authorization => {
+      const response = await fetch('/api/auth/csrf', { headers: { Authorization: authorization }, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+      if (response.status !== 200) throw new Error('CSRF bootstrap rejected')
+      return response.json()
+    }, basic(account))
+    require(data.headerName === 'X-CSRF-TOKEN' && typeof data.token === 'string')
+    return data.token
+  }
+  const rejectedCreation = async (account, fields, expected, token) => {
+    const status = await page.evaluate(async ({ authorization, fields, token }) => {
+      const response = await fetch('/api/cases', { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: { Authorization: authorization, 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-TOKEN': token } : {}) }, body: JSON.stringify(fields) })
+      return response.status
+    }, { authorization: basic(account), fields, token })
+    if (status !== expected) console.error(`Creation status mismatch: expected ${expected}, received ${status}`)
+    require(status === expected)
+  }
+  const creationFields = { title: 'Synthetic created browser case', description: 'Synthetic creation acceptance description' }
+  stage = 'case creation missing CSRF'
+  await rejectedCreation(accounts[1], creationFields, 403)
+  stage = 'case creation invalid CSRF'
+  await rejectedCreation(accounts[1], creationFields, 403, 'synthetic-invalid-token')
+  stage = 'case creation field validation'
+  for (const fields of [{ description: '' }, { title: 'Synthetic' }, { title: ' ', description: '' },
+    { title: 'x'.repeat(201), description: '' }, { title: 'Synthetic', description: 'x'.repeat(4001) },
+    { title: 'Synthetic\0', description: '' }]) await rejectedCreation(accounts[1], fields, 400, await tokenFor(accounts[1]))
+  stage = 'case creation role denial'
+  await rejectedCreation(accounts[0], creationFields, 403, await tokenFor(accounts[0]))
+  stage = 'case creation browser CSRF denial'
+  await navigate('/cases/new')
+  await page.getByLabel('Title (required)', { exact: true }).fill(creationFields.title)
+  await page.getByLabel('Description', { exact: true }).fill(creationFields.description)
+  const invalidToken = async route => {
+    const response = await route.fetch()
+    require(response.status() === 200)
+    await route.fulfill({ response, json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-expired-token' } })
+  }
+  await page.route('**/api/auth/csrf', invalidToken)
+  const csrfDenied = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create case', exact: true }).click()
+  require((await csrfDenied).status() === 403)
+  await expect(page.getByRole('alert')).toContainText('permission or CSRF session')
+  await page.unroute('**/api/auth/csrf', invalidToken)
+  stage = 'case creation browser success'
+  const createdResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create case', exact: true }).click()
+  const created = await createdResponse
+  require(created.status() === 201)
+  require(JSON.stringify(created.request().postDataJSON()) === JSON.stringify(creationFields))
+  const record = await created.json()
+  require(record.title === creationFields.title && record.description === creationFields.description)
+  require(record.createdBy === investigation.createdBy && record.responsibleInvestigator === investigation.createdBy)
+  require(await created.headerValue('location') === `/api/cases/${record.id}`)
+  Object.assign(investigation, record)
+  validateCase(record)
+  await expect(page).toHaveURL(`https://127.0.0.1:5173/cases/${record.id}`)
+  await expect(page.getByRole('status').filter({ hasText: 'Case created successfully.' })).toHaveText('Case created successfully.')
+  await expect(page.getByRole('region', { name: record.title })).toContainText(record.description)
+  const creationCookies = await context.cookies()
+  require(creationCookies.length === 1 && creationCookies[0].secure && creationCookies[0].httpOnly && creationCookies[0].sameSite === 'Strict')
   stage = 'case discovery'
   const listed = await (await read('/cases', 200)).json()
-  require(Array.isArray(listed) && listed.length === 1)
-  validateCase(listed[0])
+  require(Array.isArray(listed) && listed.length === 2)
+  validateCase(listed.find(item => item.id === investigation.id))
   await expect(page.getByRole('link', { name: investigation.title, exact: true })).toBeVisible()
   stage = 'case details'
   const casePath = `/cases/${investigation.id}`
@@ -195,6 +270,54 @@ try {
   await expect(page.getByText(investigation.title, { exact: true })).toHaveCount(0)
   await expect(page.locator('.identity-summary')).toHaveText(`${accounts[0].username} · ${accounts[0].role}`)
   await signOut()
+  await login(accounts[1])
+  stage = 'case creation challenge'
+  await protocol.send('Fetch.enable', { handleAuthRequests: true,
+    patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
+  await navigate('/cases/new')
+  await page.getByLabel('Title (required)', { exact: true }).fill('Synthetic denied creation')
+  // Pause the actual POST after its real fresh-CSRF request. Reuse this CDP
+  // session rather than letting Playwright routing replace its auth monitor.
+  deactivateNextCreation = true
+  const beforeChallengePosts = creationPosts
+  const freshTokenResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/csrf')
+  const deniedPost = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create case', exact: true }).click()
+  const challengedPost = await deniedPost
+  require(challengedPost.status() === 401)
+  require(await challengedPost.headerValue('www-authenticate') === null)
+  await expect(page).toHaveURL('https://127.0.0.1:5173/login')
+  require(!deactivateNextCreation)
+  require(creationPosts === beforeChallengePosts + 1)
+  stage = 'case creation native authentication'
+  require(nativeChallenges === 0 && !monitorFailed)
+  // Inspect the unchanged upstream challenge separately. This synthetic,
+  // disabled account cannot create, and the real CSRF token/cookie still apply.
+  const csrf = await (await freshTokenResponse).json()
+  const cookie = (await context.cookies()).find(cookie => cookie.name === 'JSESSIONID')
+  require(cookie?.secure && cookie.httpOnly && cookie.sameSite === 'Strict')
+  const upstreamDenial = await context.request.post('http://127.0.0.1:8080/api/cases', {
+    headers: { Authorization: basic(accounts[1]), Cookie: `JSESSIONID=${cookie.value}`, 'X-CSRF-TOKEN': csrf.token },
+    data: creationFields, maxRetries: 0, maxRedirects: 0,
+  })
+  require(upstreamDenial.status() === 401 && upstreamDenial.headers()['www-authenticate'] === 'Basic realm="Realm"')
+  await upstreamDenial.dispose()
+  setInvestigatorActive(true)
+  await login(accounts[1])
+  stage = 'case creation CSRF authentication challenge'
+  await navigate('/cases/new')
+  await page.getByLabel('Title (required)', { exact: true }).fill('Synthetic expired identity')
+  setInvestigatorActive(false)
+  const postCount = creationPosts
+  const deniedBootstrap = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/csrf')
+  await page.getByRole('button', { name: 'Create case', exact: true }).click()
+  const bootstrap = await deniedBootstrap
+  require(bootstrap.status() === 401 && await bootstrap.headerValue('www-authenticate') === null)
+  await expect(page).toHaveURL('https://127.0.0.1:5173/login')
+  require(creationPosts === postCount)
+  require(nativeChallenges === 0 && !monitorFailed)
+  await protocol.send('Fetch.disable')
+  setInvestigatorActive(true)
   await login(accounts[1])
   stage = 'case authentication challenge'
   await protocol.send('Fetch.enable', { handleAuthRequests: true,

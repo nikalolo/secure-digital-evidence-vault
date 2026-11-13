@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isAllowedBackendRequest } from '../config/proxy-policy.ts'
+import { isAllowedBackendRequest, suppressNativeChallenge } from '../config/proxy-policy.ts'
 import { isAllowedLocalRequest } from '../config/local-boundary.ts'
 
 const c = '00000000-0000-0000-0000-000000000001'
 const e = '00000000-0000-0000-0000-000000000002'
+
+test('native Basic challenge suppression is limited to explicit Basic cookie-bearing UI denials', () => {
+  for (const path of ['/api/auth/csrf', '/api/cases', `/api/cases/${c}`, '/api/auth/me', '/actuator/health',
+    '/api/cases/', '/api/cases?x=1', '/api/auth/csrf/', '/api/auth/csrf?x=1', `/api/cases/${c}/memberships`, undefined]) {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', undefined]) {
+      for (const authorization of ['Basic synthetic-placeholder', 'Bearer synthetic-placeholder', '', undefined]) {
+        for (const status of [200, 201, 400, 401, 403, 404, 409, 500, undefined]) {
+          assert.equal(suppressNativeChallenge(method, path, authorization, status),
+            status === 401 && authorization === 'Basic synthetic-placeholder' &&
+            (method === 'GET' && path === '/api/auth/csrf' || method === 'POST' && path === '/api/cases'))
+        }
+      }
+    }
+  }
+})
 
 test('explicit host and origin checks remain strict on HTTP and HTTPS', () => {
   for (const https of [true, false]) {
@@ -44,7 +59,7 @@ test('only supported read routes pass the foundation proxy policy', () => {
   for (const path of ['/actuator/health', '/api/auth/me', '/api/auth/csrf', '/api/cases', `/api/cases/${c}`]) {
     assert.equal(isAllowedBackendRequest('GET', path), true, path)
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
-      assert.equal(isAllowedBackendRequest(method, path), false, `${method} ${path}`)
+      assert.equal(isAllowedBackendRequest(method, path), method === 'POST' && path === '/api/cases', `${method} ${path}`)
     }
   }
 })
@@ -60,7 +75,7 @@ test('unsupported, malformed, and external targets are denied', () => {
     '/api/cases\n', `/api/cases/${c}\n`, '/api/auth/me\n', '/api/cases\t',
     '/actuator/env', '/actuator/health/db', '/actuator/health/', '//example.com/api/cases',
     'http://example.com/api/cases', '/api\\auth\\me', undefined]) {
-    assert.equal(isAllowedBackendRequest('GET', path), false, path)
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(isAllowedBackendRequest(method, path), false, path)
   }
   assert.equal(isAllowedBackendRequest(undefined, '/api/cases'), false)
 })

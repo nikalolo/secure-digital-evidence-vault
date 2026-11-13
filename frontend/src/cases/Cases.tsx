@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { authentication, AuthenticationError } from '../auth/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { CASE_LIMIT, getCase, listCases, type InvestigationCase } from './api'
@@ -10,6 +10,7 @@ type Result = { context: Context; caseId: string | undefined } & (
 )
 
 export function Cases({ caseId }: { caseId?: string }) {
+  const location = useLocation()
   const context = useSyncExternalStore(authentication.subscribe, authentication.getSnapshot)
   const [result, setResult] = useState<Result | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -36,6 +37,8 @@ export function Cases({ caseId }: { caseId?: string }) {
   if (context.status !== 'authenticated') return null
   const current = result?.context === context && result.caseId === caseId ? result : null
   return <>
+    {caseId === undefined && context.identity?.roles.includes('INVESTIGATOR') && <Link className="button button-primary" to="/cases/new">Create case</Link>}
+    {caseId !== undefined && location.state?.createdCaseId === caseId && <p role="status">Case created successfully.</p>}
     {caseId !== undefined && <Link className="button" to="/cases">Return to cases</Link>}
     {current === null ? <LoadingState title={caseId === undefined ? 'Loading cases' : 'Loading case'}>Checking current case access.</LoadingState>
       : current.status === 'error' ? <>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in real browser/auth and case-read acceptance; disposable PostgreSQL."""
+"""Opt-in real browser/auth and case creation/read acceptance; disposable PostgreSQL."""
 import argparse
 import base64
 import json
@@ -49,6 +49,9 @@ def record_browser_result(result, runtime):
     # contain protocol arguments, including synthetic passwords and CSRF values.
     stage = next((stage for stage in ("HTTPS startup", "browser startup", "real Basic challenge",
                  "identity and CSRF bootstrap", "secure cookie attributes", "CSRF session renewal",
+                 "case creation validation and CSRF", "case creation missing CSRF", "case creation invalid CSRF",
+                 "case creation field validation", "case creation role denial", "case creation browser CSRF denial", "case creation browser success",
+                 "case creation challenge", "case creation native authentication", "case creation CSRF authentication challenge",
                  "case discovery", "case details", "case missing 404", "case missing 404 body",
                  "case nonmember sign-in", "case nonmember list", "case nonmember 404", "case nonmember 404 body",
                  "case hidden 404", "case stale response",
@@ -57,6 +60,9 @@ def record_browser_result(result, runtime):
                  if f"failed at {stage};" in result.stderr), "unknown")
     summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
     (runtime / "browser.log").write_text(summary, encoding="utf-8")
+    mismatch = re.search(r"^Creation status mismatch: expected ([1-5][0-9]{2}), received ([1-5][0-9]{2})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and mismatch:
+        print(f"FAIL: creation HTTP status expected {mismatch[1]}, received {mismatch[2]}", flush=True)
     require(result.returncode == 0, f"Real browser authentication failed at {stage}")
 
 
@@ -148,7 +154,7 @@ def run(jar, java):
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
                                  "missingId": str(uuid.uuid4()), "container": container}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, case contracts/isolation, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, case creation/contracts/isolation, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

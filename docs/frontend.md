@@ -1,12 +1,10 @@
-# Frontend authentication and read-only cases
+# Frontend authentication and cases
 
-Milestone 3A connects the authenticated React + TypeScript + Vite interface to
-Spring Boot case discovery and details. Authentication retains the Milestone 2
-private in-memory client and identity-plus-CSRF bootstrap. Case creation,
-membership, evidence and custody screens remain explicitly labelled previews.
-There is no file selection, evidence request, mutation, sample runtime record or
-invented metric.
-Backend code, security configuration, database migrations and dependencies are unchanged.
+Milestone 3B-1 connects case creation, discovery and details to the existing
+Spring Boot backend. Authentication retains the private in-memory client and
+identity-plus-CSRF bootstrap. Membership, evidence and custody screens remain
+explicitly labelled previews. There is no file selection or evidence request.
+Backend code, security configuration, migrations and dependencies are unchanged.
 
 ## Case contracts and architecture
 
@@ -59,6 +57,110 @@ late 401 and response bodies, storage absence, keyboard navigation, long content
 layout and axe WCAG checks. These case suites mock API responses. The opt-in
 real-backend case acceptance below is separate; the boundary suite also sends
 real TLS HTTP/2 requests to the synthetic Vite server.
+
+The isolated Chrome run demonstrated that a cookie-bearing Fetch POST can enter
+native HTTP authentication on a real 401. Fetch cannot independently retain the
+HttpOnly CSRF cookie and omit browser-managed HTTP authentication. The development
+proxy therefore removes only `WWW-Authenticate` on 401 responses to explicit Basic
+`GET /api/auth/csrf` and `POST /api/cases`. It preserves status, body, cookies and
+all server authorization checks. Case/identity read challenges, other statuses,
+missing/non-Basic headers, paths and methods remain unchanged. This is a trusted
+UI-edge behavior, not a backend policy change. Production HTTPS hosting must
+implement the same narrow rule or supply a separately reviewed authentication
+design before this client is deployed. Chromium's
+[request conversion](https://chromium.googlesource.com/chromium/src/+/8edb5afb42de91d804c1eda8648f37b81337cb51/third_party/blink/renderer/platform/loader/fetch/url_loader/request_conversion.cc)
+shows credential mode passed to network handling; its explicit no-prompt flag is
+limited to particular request types/URL credentials, which this client does not use.
+
+## Milestone 3B-1 creation behavior
+
+`POST /api/cases` accepts exactly the form fields `title` and `description`.
+Title is required and nonblank, at most 200 Java UTF-16 code units; description
+is required in JSON but may be empty, at most 4,000 code units. Both forbid NUL.
+The form uses the backend's Java whitespace semantics rather than adding title
+patterns, uniqueness rules, required descriptions or other business constraints.
+The service strips title boundary whitespace and preserves description text.
+Only an active INVESTIGATOR may create. ADMIN, ANALYST and AUDITOR do not qualify.
+The creator becomes both `responsibleInvestigator` and `createdBy` and receives
+the initial MANAGER membership. Case, membership and CASE_CREATED audit commit
+transactionally. Success is 201 with Location `/api/cases/{id}` and the same six
+public fields as reads. 409 is handled defensively; case-title uniqueness is not
+a backend rule (the existing membership grant's duplicate 409 is unrelated).
+
+`src/cases/CreateCase.tsx` validates fields with associated labels/errors,
+focuses the first invalid input, announces pending/failure states, prevents
+repeated submit synchronously and disables the button while pending. It treats
+all input as text and supports long content and narrow screens. Only a validated
+201 response permits navigation to the returned UUID's details, where success
+is announced. Discovery is fetched again on re-entry; its existing oldest-first
+100-case cap still applies, so a new record may be beyond that cap.
+
+The component checks its original authentication snapshot and mounted lifetime
+before publishing a response or navigating. Sign-out/account switching aborts
+client requests; late headers/bodies cannot revive an older account. Form data,
+credentials and CSRF tokens are not persisted. A sign-out cannot roll back a
+request that the backend already accepted. Network loss, 5xx, malformed JSON,
+invalid response fields or unexpected success status leave the POST outcome
+uncertain; the UI directs users to check discovery before any manual resubmission.
+There is no backend idempotency key or reconciliation lookup, so discovery's cap
+and lack of search limit recovery from an unknown outcome.
+
+New source/tests: `src/cases/CreateCase.tsx`, `tests/create-case.test.ts`,
+`tests/browser/create-case.spec.ts`. Existing authentication/API/pages/styles,
+exact proxy policy and boundary tests are extended. The Node and both browser
+project identity gates require every creation test; Python regressions reject
+each missing/skipped creation identity. Existing cleanup ownership controls remain.
+
+Final Milestone 3B-1 verification on Windows/Chrome (2026-11-13): typecheck,
+lint, production build, all 37 Node tests, all 48 mocked desktop/mobile browser
+tests, all 82 Python CI regressions and the gate against the actual final reports
+passed with zero failures/skips. npm audit reported zero vulnerabilities.
+Whitespace checks passed. Existing Java authorization tests were inspected;
+the full Maven suite was not rerun because no backend code changed.
+
+The separate real HTTPS/unmodified Spring Boot/disposable PostgreSQL acceptance
+passed creation from the form, exact request/201/Location/six-field response,
+initial creator ownership, case discovery/details, field validation, missing and
+invalid CSRF, ADMIN denial, renewed Secure/HttpOnly/Strict cookies and account
+isolation. Real 401 checks passed for reads, the cookie-bearing POST and CSRF
+bootstrap, with zero native-auth events; one challenged POST was sent, and failed
+CSRF authentication sent none. The upstream POST Basic challenge stayed intact.
+Synthetic unit/browser tests cover late POST successes/failures/bodies and
+sign-out/account switching; the live held-response isolation check remains a read.
+
+Five earlier live attempts failed: three validation checks that reused CSRF
+state across POSTs, one timeout caused by overlapping route/CDP interception,
+and the cookie-bearing POST native-auth gate. Negative checks now acquire fresh
+tokens through real browser fetches; the challenge barrier uses one CDP session.
+The narrow UI-edge header filter resolved the observed native-auth issue.
+Each failed and successful run confirmed owned-tree termination and removal of
+its own temporary container/database. The initial restricted mocked run stalled
+at Windows teardown after passing all assertions; only its verified process tree
+was terminated. A host-user run exposed the ambiguous status locator corrected
+in both creation suites; the final host-user suite exited successfully.
+Ignored private synthetic diagnostics and temporary test TLS artifacts may remain
+under `tmp/`; no pre-existing user data/container was changed or removed.
+
+Changed files for this milestone:
+
+- Runtime: `frontend/src/cases/CreateCase.tsx`, `frontend/src/cases/api.ts`,
+  `frontend/src/cases/Cases.tsx`, `frontend/src/auth/client.ts`,
+  `frontend/src/app/App.tsx`, `frontend/src/app/routes.ts`,
+  `frontend/src/features/Page.tsx`, `frontend/src/styles.css`.
+- Proxy: `frontend/config/proxy-policy.ts`, `frontend/vite.config.ts`.
+- Tests: `frontend/tests/create-case.test.ts`, `frontend/tests/proxy.test.ts`,
+  `frontend/tests/browser/create-case.spec.ts`,
+  `frontend/tests/browser/foundation.spec.ts`,
+  `frontend/tests/integration/authentication.mjs`.
+- Harness/gates: `scripts/demo/frontend_auth.py`, `scripts/ci/frontend_reports.py`,
+  `scripts/ci/test_frontend_reports.py`.
+- Documentation: `docs/frontend.md`, `docs/security-model.md`, `docs/demo.md`,
+  plus the existing ignored local `PLANS.md`.
+
+Remaining: production HTTPS/edge deployment, other browser/assistive-technology
+and hosted Linux execution, backend pagination and recovery from unknown POST
+outcomes beyond the capped discovery list. Membership, evidence and custody UI
+workflows stay deferred. No commit or push.
 
 ## Runtime and installation
 
@@ -148,7 +250,7 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/login` | Accessible real login; redirects to dashboard when authenticated |
 | `/` | Dashboard; informational workflow, no live statistics |
 | `/cases` | Connected read-only case discovery, capped at 100 |
-| `/cases/new` | Case creation preview |
+| `/cases/new` | Connected case creation for INVESTIGATOR identities |
 | `/cases/:caseId` | Connected read-only case details, server-authorized |
 | `/cases/:caseId/membership` | Additive membership grant preview |
 | `/cases/:caseId/evidence` | Evidence discovery preview |
@@ -198,14 +300,14 @@ belong in `VITE_*` variables, which would be bundled into browser code.
 
 The development proxy retains the fixed target **http://127.0.0.1:8080**. It allows
 only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
-`/api/cases/{UUID}`, and `/actuator/health`. Query variants are rejected because
+`/api/cases/{UUID}`, and `/actuator/health`, plus exact `POST /api/cases`. Query variants are rejected because
 none of these endpoints exposes a query contract. Evidence routes previously
 allowed by the foundation are now denied.
-All other `/api` and `/actuator` requests, including every mutation, are rejected
+All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
-business routes beyond case discovery/details. This narrows the foundation
-allowlist. Mutations remain denied.
+business routes beyond case creation/discovery/details. Membership, evidence,
+custody and all unsupported commands remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -239,14 +341,15 @@ fallback require a separate deployment design; Vite preview is not that deployme
   header. This prevents a real 401 challenge from entering browser-managed HTTP
   authentication. `/api/auth/csrf` and unsafe requests use `same-origin`
   credentials to preserve the session-bound CSRF flow. The backend challenge is
-  unchanged.
+  unchanged upstream; see the narrow UI edge behavior below.
   No credentials or CSRF tokens go into URLs, storage, logs or observable client
   state. Backend error bodies are never displayed. 401 clears the local context;
-  403 reports a fixed denial; network/5xx errors use a fixed unavailable message.
-- Future `authentication.request` commands fetch a current token before each unsafe
-  call and send it with the session cookie. They never automatically retry a token
-  failure, 403, 5xx or ambiguous network failure. No business workflow uses this
-  infrastructure yet, and the development proxy still denies mutations.
+  403 reports a fixed denial. Creation distinguishes 400 field rejection and 409
+  conflict; POST network/5xx, malformed success and unexpected status responses
+  explicitly warn that creation may already have committed.
+- `authentication.request` fetches a current token before each unsafe call and
+  sends it with the session cookie. Case creation uses this path once per submit;
+  there is no automatic retry after token failure, denial or ambiguous outcome.
 - The default backend cookie is Secure, HttpOnly, SameSite=Strict with a 15-minute
   idle session timeout. Tokens stay transient in request scope; none are persisted.
   Loss of the CSRF session requires a fresh token, not a production security change.
@@ -291,8 +394,11 @@ Secure cookies enabled and the real HTTPS Vite proxy. One synthetic case is seed
 through the supported case-creation API before the browser starts. The fixture
 explicitly pairs a fresh CSRF token with its matching Secure/HttpOnly/Strict
 session cookie over the same trusted loopback hop used by Vite; cookie flags and
-CSRF enforcement are unchanged. There is no frontend mutation, membership,
-evidence or custody workflow. The isolated browser has no persistent profile, traces, screenshots
+CSRF enforcement are unchanged. The browser creates a second synthetic case
+through the form and confirms its 201/Location, exact fields, discovery and details.
+It checks missing/invalid CSRF, required/invalid fields and ADMIN creation denial
+against the real backend, acquiring a fresh token before each protected attempt.
+There is no membership, evidence or custody workflow. The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.
 
@@ -310,9 +416,13 @@ late work, and no former title/description may reappear. Node tests separately
 exercise delayed bodies and late failures even when mocked cancellation is ignored.
 
 An operator-only SQL update inside the owned disposable container deactivates the
-fixture investigator. The browser must receive an actual 401 with
-`WWW-Authenticate: Basic realm="Realm"`, clear the application context and display
-login. A Chromium CDP monitor counts and cancels native HTTP-auth interactions
+fixture investigator before a business GET and, separately, after fresh-CSRF
+bootstrap but before the actual creation POST. The browser must receive an actual 401, clear the application context and display
+login. Read responses retain `WWW-Authenticate: Basic realm="Realm"`. The UI edge
+removes the challenge only on the cookie-bearing POST/CSRF calls; a separate
+owned-loopback request verifies that the disabled account still receives the
+unchanged upstream POST challenge. A disabled account before CSRF bootstrap must
+produce 401 without sending a POST. The intercepted real POST must be sent once. A Chromium CDP monitor counts and cancels native HTTP-auth interactions
 so a regression cannot leave an unattended prompt hanging; success requires zero
 native events and no monitor failure. The fixture is reactivated for subsequent
 account switching and case access. This is test-data setup, not a new endpoint or

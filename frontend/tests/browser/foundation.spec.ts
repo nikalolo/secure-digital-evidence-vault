@@ -17,7 +17,7 @@ test('real HTTPS HTTP2 requests validate Host authority and Origin independently
       [{ ':authority': 'untrusted.invalid' }, 403],
       [{ ':authority': '127.0.0.1:5173', origin: 'https://untrusted.invalid' }, 403],
       [{ ':authority': '127.0.0.1:5173', host: 'localhost:5173' }, 403],
-      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases', ':method': 'POST' }, 404],
+      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/', ':method': 'POST' }, 404],
       [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/00000000-0000-0000-0000-000000000001/evidence' }, 404],
     ]
     for (const [headers, expected] of cases) {
@@ -133,7 +133,7 @@ test('skip link reaches main content and proxy rejects mutations and unsupported
     expect((await request.get(path)).status()).toBe(404)
   }
   // The dev boundary must reject this before it can reach the backend.
-  expect((await request.post('/api/cases', { data: {} })).status()).toBe(404)
+  expect((await request.post('/api/cases/', { data: {} })).status()).toBe(404)
   const deniedHost = await request.get('/', { headers: { Host: 'untrusted.invalid' } })
   expect(deniedHost.status()).toBe(403)
   const crossOrigin = await request.get('/', { headers: { Origin: 'https://untrusted.invalid' } })
