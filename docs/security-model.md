@@ -60,7 +60,15 @@ same-origin HTTPS preserves the separate Secure/HttpOnly/SameSite=Strict CSRF
 cookie. Client route guards grant no server authorization. Local sign-out clears
 application state and cancels pending requests; it cannot invalidate server
 credentials, clear browser-managed Basic authentication caches or undo accepted
-operations. Business workflow integration remains outside this frontend milestone.
+operations. Case creation uses a fresh CSRF token and session cookie for each POST, alongside
+explicit Basic credentials. Only a validated 201 permits navigation. Ambiguous
+POST outcomes are never retried automatically; sign-out cannot undo accepted
+operations. Membership, evidence and custody frontend workflows remain deferred. To prevent
+native browser Basic dialogs on cookie-bearing calls, the trusted development
+UI proxy removes WWW-Authenticate only from explicit Basic GET /api/auth/csrf
+and POST /api/cases 401 responses, retaining the denial and backend checks.
+Production hosting needs equivalent narrow handling or a reviewed replacement
+authentication design; this development proxy is not production hosting.
 
 ## Evidence integrity and history guarantees
 

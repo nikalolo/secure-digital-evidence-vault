@@ -45,6 +45,16 @@ EXPECTED_TESTS |= frozenset(
     for title in CASE_TITLES for project in REQUIRED_PROJECTS
 )
 
+CREATION_TITLES = ('creation keyboard success navigates to confirmed details and refreshes discovery accessibly on '
+ 'mobile',
+ 'creation missing invalid and long fields have accessible feedback without extra business rules',
+ 'creation pending submission prevents duplicates and unmounted responses cannot navigate',
+ 'creation handles permission CSRF validation conflict server network and malformed outcomes '
+ 'without retry',
+ 'creation CSRF refresh failure blocks POST and noninvestigators cannot use the form',
+ 'creation sign-out and account switch reject late POST success and unauthorized responses')
+EXPECTED_TESTS |= frozenset(("create-case.spec.ts", (), title, project) for title in CREATION_TITLES for project in REQUIRED_PROJECTS)
+
 # Node 24's JUnit reporter emits flat <testcase name/classname/file/time/>
 # entries inside <testsuites>; passed cases have no child result elements.
 EXPECTED_NODE_TESTS = frozenset({
@@ -64,6 +74,7 @@ EXPECTED_NODE_TESTS = frozenset({
     )
 } | {
     ('proxy.test.ts', title) for title in (
+        'native Basic challenge suppression is limited to explicit Basic cookie-bearing UI denials',
         'HTTP2 Host and authority must each match the exact local boundary',
         'explicit host and origin checks remain strict on HTTP and HTTPS',
         'only supported read routes pass the foundation proxy policy',
@@ -89,6 +100,15 @@ EXPECTED_NODE_TESTS = frozenset({
         'account switching rejects old case successes failures and bodies without clearing the new account',
     )
 })
+
+EXPECTED_NODE_TESTS |= frozenset(("create-case.test.ts", title) for title in ('creation sends exact fields once with fresh CSRF private Basic and session cookie',
+ 'creation validates backend field boundaries blank semantics NUL and empty description',
+ 'creation maps 400 401 403 404 and 409 without exposing server bodies or retrying',
+ 'creation treats server network unexpected status and malformed success as uncertain without '
+ 'retry',
+ 'creation CSRF refresh rejection never sends a POST',
+ 'creation sign-out aborts pending POST and rejects late headers and bodies',
+ 'creation account switching rejects stale successes errors bodies and CSRF before POST'))
 
 
 def check_node_report(root: ET.Element) -> None:

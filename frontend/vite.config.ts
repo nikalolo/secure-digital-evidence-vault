@@ -2,12 +2,22 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
-import { isAllowedBackendRequest } from './config/proxy-policy'
+import { isAllowedBackendRequest, suppressNativeChallenge } from './config/proxy-policy'
 import { isAllowedLocalRequest } from './config/local-boundary'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
+const apiProxy: import('vite').ProxyOptions = {
+  target: 'http://127.0.0.1:8080', changeOrigin: false, ws: false,
+  configure(server) {
+    server.on('proxyRes', (response, request) => {
+      if (suppressNativeChallenge(request.method, request.url, request.headers.authorization, response.statusCode)) {
+        delete response.headers['www-authenticate']
+      }
+    })
+  },
+}
 const proxy = {
-  '^/api(?:/|$)': { target: 'http://127.0.0.1:8080', changeOrigin: false, ws: false },
+  '^/api(?:/|$)': apiProxy,
   '^/actuator/health(?:\\?|$)': { target: 'http://127.0.0.1:8080', changeOrigin: false, ws: false },
 }
 
