@@ -1,8 +1,43 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { connect, type OutgoingHttpHeaders } from 'node:http2'
 import { mockAuthentication, signIn, navigateWithinApp } from './auth-fixture'
 
 test.beforeEach(async ({ page }) => { await mockAuthentication(page) })
+
+test('real HTTPS HTTP2 requests validate Host authority and Origin independently', async () => {
+  // The existing isolated harness supplies a self-signed test certificate.
+  const client = connect('https://127.0.0.1:5173', { rejectUnauthorized: false })
+  try {
+    const cases: [OutgoingHttpHeaders, number][] = [
+      [{ ':authority': '127.0.0.1:5173' }, 200],
+      [{ ':authority': '127.0.0.1:5173', host: '127.0.0.1:5173', origin: 'https://127.0.0.1:5173' }, 200],
+      [{ ':authority': 'untrusted.invalid', host: '127.0.0.1:5173' }, 403],
+      [{ ':authority': '127.0.0.1:5173', host: 'untrusted.invalid' }, 403],
+      [{ ':authority': 'untrusted.invalid' }, 403],
+      [{ ':authority': '127.0.0.1:5173', origin: 'https://untrusted.invalid' }, 403],
+      [{ ':authority': '127.0.0.1:5173', host: 'localhost:5173' }, 403],
+      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases', ':method': 'POST' }, 404],
+      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/00000000-0000-0000-0000-000000000001/evidence' }, 404],
+    ]
+    for (const [headers, expected] of cases) {
+      const response = await new Promise<import('node:http2').IncomingHttpHeaders>((resolve, reject) => {
+        const request = client.request({ ':path': '/', ...headers })
+        let received: import('node:http2').IncomingHttpHeaders
+        request.on('response', headers => { received = headers })
+        request.on('error', reject)
+        request.on('end', () => resolve(received))
+        request.setTimeout(5000, () => request.destroy(new Error('HTTP2 boundary request timed out')))
+        request.resume()
+        request.end()
+      })
+      expect(response[':status']).toBe(expected)
+      expect(response['access-control-allow-origin']).toBeUndefined()
+    }
+  } finally {
+    await new Promise<void>(resolve => { client.once('close', resolve); client.destroy() })
+  }
+})
 
 const casePath = '/cases/00000000-0000-0000-0000-000000000001'
 const evidencePath = `${casePath}/evidence/00000000-0000-0000-0000-000000000002`
@@ -34,7 +69,7 @@ test('every route supports direct entry, accessible landmarks, and honest placeh
     const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(accessibility.violations, path).toEqual([])
   }
-  expect(backendRequests.every(url => ['/api/auth/me', '/api/auth/csrf'].includes(new URL(url).pathname))).toBe(true)
+  expect(backendRequests.every(url => ['/api/auth/me', '/api/auth/csrf', '/api/cases', casePath.replace('/cases', '/api/cases')].includes(new URL(url).pathname))).toBe(true)
 })
 
 test('navigation, active state, breadcrumbs, and browser history work', async ({ page }, testInfo) => {
@@ -44,8 +79,8 @@ test('navigation, active state, breadcrumbs, and browser history work', async ({
   await page.getByRole('navigation', { name: 'Primary navigation' }).filter({ visible: true }).getByRole('link', { name: 'Investigation cases' }).click()
   await expect(page).toHaveURL('/cases')
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  await page.getByRole('link', { name: 'View case creation preview' }).click()
-  await expect(page).toHaveURL('/cases/new')
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Workspace' }).click()
+  await expect(page).toHaveURL('/')
   await page.goBack()
   await expect(page).toHaveURL('/cases')
   await navigateWithinApp(page, `${evidencePath}/custody`)
@@ -94,7 +129,7 @@ test('skip link reaches main content and proxy rejects mutations and unsupported
   await page.getByRole('link', { name: 'Skip to main content' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('main')).toBeFocused()
-  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/actuator/env', '/actuator/health/db']) {
+  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/api/cases?limit=50', `${casePath.replace('/cases', '/api/cases')}/evidence`, `${evidencePath.replace('/cases', '/api/cases')}/download`, `${evidencePath.replace('/cases', '/api/cases')}/custody`, '/actuator/env', '/actuator/health/db']) {
     expect((await request.get(path)).status()).toBe(404)
   }
   // The dev boundary must reject this before it can reach the backend.

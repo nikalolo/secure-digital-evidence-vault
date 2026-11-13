@@ -1,10 +1,64 @@
-# Frontend authentication
+# Frontend authentication and read-only cases
 
-Milestone 2 connects the React + TypeScript + Vite interface to the existing
-Spring Boot identity and CSRF endpoints. Only authentication is integrated.
-Business pages remain explicitly labelled previews: no case discovery, file
-selection, evidence requests, mutations, sample records, or invented metrics.
+Milestone 3A connects the authenticated React + TypeScript + Vite interface to
+Spring Boot case discovery and details. Authentication retains the Milestone 2
+private in-memory client and identity-plus-CSRF bootstrap. Case creation,
+membership, evidence and custody screens remain explicitly labelled previews.
+There is no file selection, evidence request, mutation, sample runtime record or
+invented metric.
 Backend code, security configuration, database migrations and dependencies are unchanged.
+
+## Case contracts and architecture
+
+Verified against `CaseController`, `InvestigationCase`, `CaseService`,
+`IdentityService`, `SecurityConfiguration` and the existing authorization tests in
+`EvidenceVaultApplicationIT`:
+
+| Endpoint | Response and limits |
+| --- | --- |
+| `GET /api/cases` | JSON array of case records, ordered by `created_at`, then `id`, capped at 100. No page, cursor, offset, total count or continuation contract. |
+| `GET /api/cases/{UUID}` | One case record; may be opened directly even when absent from the capped list. |
+
+Both return the public fields `id`, `title`, `description`,
+`responsibleInvestigator`, `createdBy`, `createdAt`. User references are UUIDs,
+not names; no roster/directory endpoint is assumed. Times display in UTC.
+The UI preserves server ordering, explains the cap and warns when 100 records
+are returned; it cannot assert completeness or offer pagination.
+
+Access requires an active identity and active role-compatible membership:
+INVESTIGATOR with MANAGER/INVESTIGATOR responsibility, or matching ANALYST/AUDITOR
+responsibility. ADMIN has no bypass. Discovery returns only authorized cases,
+including an empty array. Detail returns the same 404 for a missing case and an
+inaccessible case. Invalid/missing/disabled credentials produce 401. Generic 403
+denials are handled without guessing membership or displaying response bodies.
+
+`src/cases/api.ts` validates and copies only those six public fields, checks UUIDs,
+timestamps, list shape, duplicate IDs, the 100-result bound and detail ID matching.
+It makes exact GET requests through `authentication.request`, retaining private
+Basic headers, same-origin mode, no-store, no-referrer and redirect denial.
+Case/identity reads omit browser-managed credentials; CSRF bootstrap and unsafe
+requests retain the session cookie.
+Malformed route IDs make no request. Server and network failures use fixed safe
+messages; 404 remains deliberately ambiguous. Retry is explicit and sends fresh
+authorized reads; there is no automatic failure retry.
+
+`src/cases/Cases.tsx` owns component-local data and tags every result with the
+authentication snapshot and route. It checks that context before publishing or
+rendering; unmounted requests are ignored. A fresh login to the same user gets a
+different snapshot. Sign-out still clears private authentication, aborts pending
+requests and rejects late headers/bodies through the existing generation checks.
+No shared case cache, browser storage, logging or sensitive persistent state is
+introduced. Every list/detail entry rechecks server authorization; an already
+displayed record is a point-in-time response, not a live authorization monitor.
+Development React Strict Mode replays mount reads; this is not a network retry.
+
+Synthetic Node and desktop/mobile browser tests cover list/detail success, empty
+and capped lists, all denial states, malformed payloads/IDs, server/network
+failures, explicit retry, delayed navigation, sign-out and account-switch races,
+late 401 and response bodies, storage absence, keyboard navigation, long content
+layout and axe WCAG checks. These case suites mock API responses. The opt-in
+real-backend case acceptance below is separate; the boundary suite also sends
+real TLS HTTP/2 requests to the synthetic Vite server.
 
 ## Runtime and installation
 
@@ -69,8 +123,8 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of ten named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 21 named
+fail-closed CI check requiring each of eighteen named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 29 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
@@ -89,18 +143,18 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 
 ## Routes
 
-| Route | Preview |
+| Route | Behavior |
 | --- | --- |
 | `/login` | Accessible real login; redirects to dashboard when authenticated |
 | `/` | Dashboard; informational workflow, no live statistics |
-| `/cases` | Case discovery |
-| `/cases/new` | Case creation |
-| `/cases/:caseId` | Case details |
-| `/cases/:caseId/membership` | Additive membership grant |
-| `/cases/:caseId/evidence` | Evidence discovery |
-| `/cases/:caseId/evidence/upload` | Upload; no file input |
-| `/cases/:caseId/evidence/:evidenceId` | Evidence details |
-| `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody |
+| `/cases` | Connected read-only case discovery, capped at 100 |
+| `/cases/new` | Case creation preview |
+| `/cases/:caseId` | Connected read-only case details, server-authorized |
+| `/cases/:caseId/membership` | Additive membership grant preview |
+| `/cases/:caseId/evidence` | Evidence discovery preview |
+| `/cases/:caseId/evidence/upload` | Upload preview; no file input |
+| `/cases/:caseId/evidence/:evidenceId` | Evidence details preview |
+| `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
 | `/security` | Static security information and limitations |
 | Any unmatched route | Not-found page |
 
@@ -123,10 +177,9 @@ request cancellation, safe errors and fresh-CSRF request infrastructure.
 `src/auth/Login.tsx` collects credentials in uncontrolled form fields, clears the
 password immediately on submission (including failures), and never places it in
 React state. Errors have an alert role and receive keyboard focus.
-`src/features/Page.tsx` holds the small placeholder page set; split into domain
-features as integration adds behavior. `src/components/States.tsx` provides loading,
-empty, error, and unavailable components. Loading/error states are reusable but are
-not displayed as fake live failures in the disconnected preview.
+`src/features/Page.tsx` holds page framing and previews and delegates connected
+case screens to `src/cases/`. `src/components/States.tsx` provides loading,
+empty, error, and unavailable components. Case states reflect actual requests.
 
 CSS variables in `src/styles/tokens.css` define dark surfaces, readable text, blue
 accents, focus and semantic colors. System fonts avoid third-party requests.
@@ -144,18 +197,26 @@ CORS, and restrict allowed hosts. Vite's filesystem allowlist contains only
 belong in `VITE_*` variables, which would be bundled into browser code.
 
 The development proxy retains the fixed target **http://127.0.0.1:8080**. It allows
-only GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`, UUID-qualified
-case/evidence metadata routes, evidence download/custody routes, and exactly
-`/actuator/health`. Query parameters are forwarded without changing the target.
+only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
+`/api/cases/{UUID}`, and `/actuator/health`. Query variants are rejected because
+none of these endpoints exposes a query contract. Evidence routes previously
+allowed by the foundation are now denied.
 All other `/api` and `/actuator` requests, including every mutation, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
-business routes in Milestone 2. No proxy expansion was needed because the two
-existing authentication endpoints were already allowed. Mutations remain denied.
+business routes beyond case discovery/details. This narrows the foundation
+allowlist. Mutations remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
-development requests and WebSocket upgrades. Preview separately enforces its HTTP
+development requests and WebSocket upgrades. Host and HTTP/2 `:authority` are
+checked independently: at least one is required, and every supplied value must
+exactly match the loopback host and port. Conflicting values cannot mask each
+other; malformed, duplicate/array, whitespace, userinfo and alternate-port values
+are rejected. The installed Vite implementation uses Node's HTTP/2 TLS server
+with HTTP/1.1 compatibility. Unit checks cover header combinations and the browser
+suite sends actual HTTP/2 requests for matching/conflicting authorities, Origin
+denial, mutation denial and evidence-route denial. Preview separately enforces its HTTP
 origin and port. Cross-origin requests are rejected without permissive CORS. See
 [Vite's HTTPS and host behavior](https://vite.dev/config/server-options).
 Local proxy policy and route protection are defense in depth; backend authorization
@@ -174,6 +235,11 @@ fallback require a separate deployment design; Vite preview is not that deployme
   `{headerName: "X-CSRF-TOKEN", token}` and retains the HttpOnly session cookie
   through the browser. Backend sessions contain CSRF state, not authentication.
 - Requests use same-origin mode, no-store caching, no referrer and redirect rejection.
+  Identity and business GETs use `credentials: omit` with the explicit Basic
+  header. This prevents a real 401 challenge from entering browser-managed HTTP
+  authentication. `/api/auth/csrf` and unsafe requests use `same-origin`
+  credentials to preserve the session-bound CSRF flow. The backend challenge is
+  unchanged.
   No credentials or CSRF tokens go into URLs, storage, logs or observable client
   state. Backend error bodies are never displayed. 401 clears the local context;
   403 reports a fixed denial; network/5xx errors use a fixed unavailable message.
@@ -191,8 +257,8 @@ fallback require a separate deployment design; Vite preview is not that deployme
 authenticated requests and advances the client generation. Responses and response
 bodies from an old context cannot restore an identity or clear a newer account.
 The login page is shown immediately. `pagehide` also clears the context to avoid
-retaining it through the browser back/forward cache. Future domain state must be
-cleared or scoped to that same context when workflows are implemented.
+retaining it through the browser back/forward cache. Case state is scoped to that
+same context and unmounted on sign-out.
 
 There is no invented server logout endpoint. Local sign-out does not revoke or
 invalidate server credentials, clear the browser's internal Basic authentication
@@ -221,14 +287,39 @@ Run this as the ordinary host user (the private-directory owner). It uses the
 existing offline provisioning path and disposable tmpfs PostgreSQL fixture with
 generated ADMIN/INVESTIGATOR identities. Passwords pass to the browser subprocess
 through a private pipe, never argv or files. It starts the unmodified backend with
-Secure cookies enabled and the real HTTPS Vite proxy. No case, evidence or custody
-workflow runs. The isolated browser has no persistent profile, traces, screenshots
+Secure cookies enabled and the real HTTPS Vite proxy. One synthetic case is seeded
+through the supported case-creation API before the browser starts. The fixture
+explicitly pairs a fresh CSRF token with its matching Secure/HttpOnly/Strict
+session cookie over the same trusted loopback hop used by Vite; cookie flags and
+CSRF enforcement are unchanged. There is no frontend mutation, membership,
+evidence or custody workflow. The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.
 
 The harness checks real invalid-credential 401 handling, identity/roles, Secure,
 HttpOnly and Strict cookie flags, replacement after CSRF session-cookie loss,
-local sign-out, switching identities and refresh requiring credentials. It owns
+list/detail GETs and their exact six-field responses, missing and nonmember 404,
+local sign-out, switching identities, a fresh login to the same account, and
+refresh requiring credentials. Error bodies are inspected with a separate real
+HTTPS API request because the application intentionally discards them; browser
+404 status and ambiguous UI messages are also required.
+
+A real authorized case response is held and its delivery attempted after sign-out
+and a different account's empty list is displayed. The private client must reject
+late work, and no former title/description may reappear. Node tests separately
+exercise delayed bodies and late failures even when mocked cancellation is ignored.
+
+An operator-only SQL update inside the owned disposable container deactivates the
+fixture investigator. The browser must receive an actual 401 with
+`WWW-Authenticate: Basic realm="Realm"`, clear the application context and display
+login. A Chromium CDP monitor counts and cancels native HTTP-auth interactions
+so a regression cannot leave an unattended prompt hanging; success requires zero
+native events and no monitor failure. The fixture is reactivated for subsequent
+account switching and case access. This is test-data setup, not a new endpoint or
+a backend authorization change. Standalone actions and held responses are bounded;
+a fixed-stage browser deadline falls back to the existing ownership cleanup.
+
+The harness owns
 and stops only its own processes/container, using the existing ownership-checked
 container cleanup. Before releasing the private input pipe, Python contains the
 browser runner in a Windows Job Object (with kill-on-close) or runs it in a
@@ -365,7 +456,7 @@ remove it solely because the npm resolution issue is fixed.
 
 ## Before business integration
 
-Integrate one authorized case workflow at a time. Scope domain caches and pending
+Continue with one authorized workflow at a time. Scope domain caches and pending
 work to the current identity, recheck server authorization, extend the proxy only
 for the newly authorized endpoints/methods, and preserve fresh-CSRF/no-unsafe-retry
 semantics. Add real mutation/expired-session tests for that slice. Production TLS,
@@ -376,6 +467,56 @@ Membership rosters, identity directories, general audit queries, and server logo
 are not available APIs. Case discovery currently stops at 100 results; metadata
 pages are live views; READY is not an integrity observation. Custody history is not
 a general audit feed. Future screens must preserve these distinctions.
+
+## Milestone 3A files and remaining work
+
+Final-review corrections verified on Windows/Chrome, 2026-11-13: all 29 Node tests,
+36 desktop/mobile tests (including actual TLS HTTP/2 requests) and 80 Python CI
+regressions passed with zero failures/skips. Typecheck, lint, production build,
+the actual report gate, npm audit (zero vulnerabilities), and whitespace checks
+passed. Case unit/browser suites remain mocked; the separate isolated real
+HTTPS/backend acceptance passed the case and authentication checks above with
+zero unexpected native-auth events. Secure cookies, CSRF renewal and the backend
+Basic challenge are preserved.
+
+Five preliminary live attempts failed: two outer timeouts, two fixed-stage
+timeouts while inspecting the application's discarded 404 response body, and a
+native-auth acceptance-gate failure with cookie-bearing reads. Harness navigation,
+deadlines and separate error-body inspection were corrected. Authenticated
+business reads now omit browser-managed credentials while retaining explicit
+Authorization. The final live run passed; every failed and successful run
+confirmed owned-tree termination and absence of its container. Browser diagnostics
+retain only fixed summaries, never raw driver output or API payloads. Forced
+termination may leave ignored ephemeral test TLS files under `tmp/`.
+
+Initial Milestone 3A validation on Windows/Chrome, 2026-11-13: typecheck, lint and production build
+passed; all 28 Node tests and 34 mocked desktop/mobile browser tests passed with
+zero failures/skips. All 77 Python CI regressions and the report gate against the
+actual final reports passed. npm audit reported zero vulnerabilities;
+`git diff --check` passed. The restricted Windows browser run stalled at teardown;
+only its verified test process tree was stopped. Host-user reruns completed and
+shut down successfully. No backend Java tests or live case acceptance were rerun;
+the existing backend authorization tests were inspected as contract evidence.
+
+Runtime: `frontend/src/cases/api.ts`, `frontend/src/cases/Cases.tsx`,
+`frontend/src/auth/client.ts`, `frontend/src/features/Page.tsx`,
+`frontend/src/app/App.tsx`, `frontend/src/app/routes.ts`, `frontend/src/styles.css`.
+
+Boundary/tests: `frontend/config/proxy-policy.ts`, `frontend/tests/proxy.test.ts`,
+`frontend/tests/cases-api.test.ts`, `frontend/tests/browser/cases.spec.ts`,
+`frontend/tests/browser/auth-fixture.ts`,
+`frontend/tests/browser/authentication.spec.ts`,
+`frontend/tests/browser/foundation.spec.ts`, `frontend/tests/auth-client.test.ts`,
+`frontend/config/local-boundary.ts`, `frontend/vite.config.ts`,
+`frontend/tests/integration/authentication.mjs`, `scripts/demo/frontend_auth.py`,
+`scripts/ci/frontend_reports.py`, `scripts/ci/test_frontend_reports.py`,
+`scripts/ci/test_frontend_cleanup.py`. Documentation: this file, `docs/demo.md` and local ignored
+`PLANS.md`. No package, lockfile, backend, migration or workflow change.
+
+Deferred: case creation/membership commands, evidence/custody workflows, backend
+case pagination, production HTTPS hosting, additional browser/assistive-technology
+review and GitHub-hosted Ubuntu execution. Cookie-bearing CSRF/command challenge
+behavior remains outside this read-only slice. No commit or push.
 
 ## Milestone 2 files
 

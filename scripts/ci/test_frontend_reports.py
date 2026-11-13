@@ -13,6 +13,7 @@ from frontend_reports import check_reports
 # Synthetic fixture with the fields emitted by the installed Playwright JSON
 # reporter. No browser URLs, payloads, paths to user data, or raw reports retained.
 TITLES = (
+    'real HTTPS HTTP2 requests validate Host authority and Origin independently',
     "every route supports direct entry, accessible landmarks, and honest placeholders",
     "navigation, active state, breadcrumbs, and browser history work",
     "mobile dialog traps focus, closes with Escape, and restores focus",
@@ -20,6 +21,15 @@ TITLES = (
     "skip link reaches main content and proxy rejects mutations and unsupported routes",
 )
 NODE_TITLES = {
+    'cases-api.test.ts': (
+        'case reads use exact GET contracts with private authentication and no caching',
+        'empty and capped case arrays preserve server ordering without invented pagination',
+        'case 401 clears authentication while 403 and 404 preserve safe denial distinctions',
+        'case network server and malformed responses fail safely without retry',
+        'case payload validation rejects incomplete mismatched duplicate and over-limit data',
+        'sign-out aborts pending case list and detail responses including late bodies',
+        'account switching rejects old case successes failures and bodies without clearing the new account',
+    ),
     'auth-client.test.ts': (
         'authentication commits only after real-contract identity and CSRF bootstrap',
         'incorrect credentials and 401 clear identity and credentials',
@@ -35,6 +45,7 @@ NODE_TITLES = {
         'HTTP transport and Basic delimiter/control injection are refused before sending',
     ),
     'proxy.test.ts': (
+        'HTTP2 Host and authority must each match the exact local boundary',
         'explicit host and origin checks remain strict on HTTP and HTTPS',
         'only supported read routes pass the foundation proxy policy',
         'unsupported, malformed, and external targets are denied',
@@ -68,6 +79,15 @@ AUTHENTICATION_TITLES = (
     "CSRF bootstrap gates protected screens and cancelled sign-in rejects late identity",
 )
 INVALID = (ValueError, KeyError, TypeError, OSError)
+CASE_TITLES = (
+    'case listing and details support keyboard navigation mobile layout and accessible fields',
+    'case loading empty results and the nonpaginated 100-case limit are explicit',
+    'case list and details handle 401 403 404 server and network failures safely',
+    'case retry rechecks server access and malformed identifiers never send a request',
+    'late case detail responses cannot replace a newer route or revive an unmounted list',
+    'sign-out during pending case reads clears all case state and rejects late responses',
+    'account switching during case requests and after loaded data prevents cross-account leakage',
+)
 
 
 def valid_report():
@@ -88,15 +108,27 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 20, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 36, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
-    authentication = copy.deepcopy(report["suites"][0])
-    authentication["title"] = authentication["file"] = "authentication.spec.ts"
-    for spec, title in zip(authentication["specs"], AUTHENTICATION_TITLES, strict=True):
-        spec["file"] = "authentication.spec.ts"
-        spec["title"] = title
+    authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
+    for title in AUTHENTICATION_TITLES:
+        spec = copy.deepcopy(report['suites'][0]['specs'][0])
+        spec['file'] = 'authentication.spec.ts'
+        spec['title'] = title
+        authentication['specs'].append(spec)
     report["suites"].append(authentication)
+    report['suites'].append({
+        'title': 'cases.spec.ts', 'file': 'cases.spec.ts',
+        'specs': [{
+            'title': title, 'file': 'cases.spec.ts', 'ok': True,
+            'tests': [{
+                'projectId': name, 'projectName': name,
+                'expectedStatus': 'passed', 'status': 'expected',
+                'results': [{'status': 'passed', 'retry': 0, 'errors': []}],
+            } for name in ('desktop', 'mobile')],
+        } for title in CASE_TITLES],
+    })
     return report
 
 
@@ -127,12 +159,21 @@ class FrontendReportsTests(unittest.TestCase):
         check_reports(self.root)
 
     def test_authentication_suite_and_each_project_are_required(self):
-        self.report["suites"].pop()
+        self.report["suites"].pop(1)
         self.reject()
         for index in range(len(AUTHENTICATION_TITLES)):
             for project in (0, 1):
                 self.report = valid_report()
                 self.report["suites"][1]["specs"][index]["tests"].pop(project)
+                self.reject()
+
+    def test_case_suite_and_each_project_are_required(self):
+        self.report['suites'].pop(2)
+        self.reject()
+        for index in range(len(CASE_TITLES)):
+            for project in (0, 1):
+                self.report = valid_report()
+                self.report['suites'][2]['specs'][index]['tests'].pop(project)
                 self.reject()
 
     def test_required_desktop_test_missing_despite_passing_stats(self):
@@ -225,7 +266,7 @@ class FrontendReportsTests(unittest.TestCase):
     def test_failed_spec_or_inconsistent_stats(self):
         self.report["suites"][0]["specs"][0]["ok"] = False
         self.reject()
-        for field, value in (("expected", 19), ("expected", 21), ("skipped", 1),
+        for field, value in (("expected", 35), ("expected", 37), ("skipped", 1),
                              ("unexpected", 1), ("flaky", 1)):
             with self.subTest(field=field, value=value):
                 self.report = valid_report()
@@ -284,13 +325,14 @@ class FrontendReportsTests(unittest.TestCase):
             check_reports(self.root)
 
     def test_each_node_identity_is_required_once(self):
-        for index in range(21):
+        count = sum(len(titles) for titles in NODE_TITLES.values())
+        for index in range(count):
             with self.subTest(index=index):
                 root = node_report()
                 root.remove(root[index])
                 self.reject_node(root)
                 root = node_report()
-                root[index] = copy.deepcopy(root[(index + 1) % 21])
+                root[index] = copy.deepcopy(root[(index + 1) % count])
                 self.reject_node(root)
                 root = node_report()
                 root.append(copy.deepcopy(root[index]))

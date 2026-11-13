@@ -18,10 +18,13 @@ test('protected routes and refresh require explicit credentials without persiste
   expect(await page.evaluate(async () => ({ local: localStorage.length, session: sessionStorage.length,
     databases: (await indexedDB.databases()).length, cookies: document.cookie }))).toEqual({ local: 0, session: 0, databases: 0, cookies: '' })
   expect(await context.cookies()).toEqual([])
+  await expect(page.getByRole('heading', { name: 'No accessible cases' })).toBeVisible()
+  const beforeReload = [...requests]
+  expect(beforeReload).toEqual(['/api/auth/me', '/api/auth/csrf', '/api/cases', '/api/cases'])
   await page.reload()
   await expect(page).toHaveURL('/login')
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
-  expect(requests).toHaveLength(2)
+  expect(requests).toEqual(beforeReload)
 })
 
 test('keyboard login and safe failure feedback are accessible', async ({ page }) => {

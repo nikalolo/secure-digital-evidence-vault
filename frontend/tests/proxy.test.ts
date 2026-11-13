@@ -18,10 +18,30 @@ test('explicit host and origin checks remain strict on HTTP and HTTPS', () => {
   }
 })
 
+test('HTTP2 Host and authority must each match the exact local boundary', () => {
+  for (const [port, https] of [[5173, true], [5173, false], [4173, false]] as const) {
+    const host = `127.0.0.1:${port}`
+    const origin = `${https ? 'https' : 'http'}://${host}`
+    assert.ok(isAllowedLocalRequest(undefined, origin, port, https, host))
+    assert.ok(isAllowedLocalRequest(host, origin, port, https, host))
+    assert.ok(isAllowedLocalRequest(host, undefined, port, https))
+    for (const invalid of [undefined, null, '', 'untrusted.invalid', 'localhost:5173', '127.0.0.1',
+      `${host} `, ` ${host}`, `${host}\n`, `${host}\t`, `${host}.untrusted.invalid`, `${host}@untrusted.invalid`,
+      '127.0.0.1:05173', '127.0.0.1:4174', [host], `${host},${host}`, `https://${host}`]) {
+      if (invalid !== undefined) {
+        assert.ok(!isAllowedLocalRequest(host, origin, port, https, invalid))
+        assert.ok(!isAllowedLocalRequest(invalid, origin, port, https, host))
+      }
+      assert.ok(!isAllowedLocalRequest(undefined, origin, port, https, invalid))
+    }
+    for (const invalid of ['null', 'https://untrusted.invalid', `${origin}/`, `${origin}\n`, [origin]]) {
+      assert.ok(!isAllowedLocalRequest(host, invalid, port, https, host))
+    }
+  }
+})
+
 test('only supported read routes pass the foundation proxy policy', () => {
-  for (const path of ['/actuator/health', '/api/auth/me', '/api/auth/csrf', '/api/cases', `/api/cases/${c}`,
-    `/api/cases/${c}/evidence?limit=50&cursor=opaque`, `/api/cases/${c}/evidence/${e}`,
-    `/api/cases/${c}/evidence/${e}/download`, `/api/cases/${c}/evidence/${e}/custody?after=-1`]) {
+  for (const path of ['/actuator/health', '/api/auth/me', '/api/auth/csrf', '/api/cases', `/api/cases/${c}`]) {
     assert.equal(isAllowedBackendRequest('GET', path), true, path)
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
       assert.equal(isAllowedBackendRequest(method, path), false, `${method} ${path}`)
@@ -33,6 +53,11 @@ test('unsupported, malformed, and external targets are denied', () => {
   for (const path of ['/api', '/api/admin', '/api/cases/not-a-uuid', '/api/cases/../auth/me',
     '/api/%61uth/me', '/api/auth/me/extra',
     `/api/cases/${c}/memberships`, `/api/cases/${c}/evidence/${e}/verify`,
+    `/api/cases/${c}/evidence`, `/api/cases/${c}/evidence/${e}`,
+    `/api/cases/${c}/evidence/${e}/download`, `/api/cases/${c}/evidence/${e}/custody`,
+    '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
+    '/api/auth/me?extra=1', '/api/cases#fragment', '/actuator/health?extra=1',
+    '/api/cases\n', `/api/cases/${c}\n`, '/api/auth/me\n', '/api/cases\t',
     '/actuator/env', '/actuator/health/db', '/actuator/health/', '//example.com/api/cases',
     'http://example.com/api/cases', '/api\\auth\\me', undefined]) {
     assert.equal(isAllowedBackendRequest('GET', path), false, path)
