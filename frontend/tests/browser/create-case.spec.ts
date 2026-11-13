@@ -84,21 +84,44 @@ test('creation missing invalid and long fields have accessible feedback without 
 })
 
 test('creation pending submission prevents duplicates and unmounted responses cannot navigate', async ({ page }) => {
+  let releaseCsrf!: () => void
+  const csrfPending = new Promise<void>(resolve => { releaseCsrf = resolve })
+  await page.route('**/api/auth/csrf', async route => {
+    await csrfPending
+    await route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-fresh-token' } })
+  })
   let release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
   let posts = 0
-  await page.route('**/api/cases', async route => { posts++; await pending; await route.fulfill({ status: 201, json: item }) })
+  await page.route('**/api/cases', async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    posts++
+    await pending
+    await route.fulfill({ status: 201, json: item })
+  })
   await fill(page)
   await submit(page).dblclick()
   await expect(page.getByRole('status')).toContainText('Waiting for server confirmation')
   await expect(page.getByRole('button', { name: 'Creating case…' })).toBeDisabled()
   await page.getByLabel('Title (required)', { exact: true }).press('Enter')
-  expect(posts).toBe(1)
+  // A pending form can still be waiting for CSRF, before the POST is sent.
+  expect(posts).toBe(0)
+  releaseCsrf()
+  await expect.poll(() => posts).toBe(1)
+  await expect(page.getByRole('button', { name: 'Creating case…' })).toBeDisabled()
+  await page.getByLabel('Title (required)', { exact: true }).press('Enter')
   await accessible(page)
   await page.getByRole('link', { name: 'Return to cases' }).click()
+  const delivered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
   release()
+  const response = await delivered
+  expect(response.status()).toBe(201)
+  expect(await response.finished()).toBeNull()
   await expect(page).toHaveURL('/cases')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Investigation cases')
+  await expect(page.getByRole('heading', { name: 'No accessible cases' })).toBeVisible()
+  await expect(page.getByRole('region', { name: item.title })).toHaveCount(0)
+  expect(posts).toBe(1)
 })
 
 test('creation handles permission CSRF validation conflict server network and malformed outcomes without retry', async ({ page }) => {
