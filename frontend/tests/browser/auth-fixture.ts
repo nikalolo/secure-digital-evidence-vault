@@ -3,6 +3,8 @@ import { expect, type Page } from '@playwright/test'
 export async function mockAuthentication(page: Page) {
   await page.route('**/api/cases', route => route.fulfill({ json: [] }))
   await page.route(/\/api\/cases\/[0-9a-f-]{36}$/, route => route.fulfill({ status: 404, json: {} }))
+  await page.route(/\/api\/cases\/[0-9a-f-]{36}\/evidence(?:\?.*)?$/, route => route.fulfill({ json: { items: [], nextCursor: null } }))
+  await page.route(/\/api\/cases\/[0-9a-f-]{36}\/evidence\/[0-9a-f-]{36}$/, route => route.fulfill({ status: 404, json: {} }))
   await page.route('**/api/auth/me', route => route.fulfill({ json: {
     id: '00000000-0000-0000-0000-000000000003', username: 'synthetic-user', roles: [{ authority: 'ROLE_INVESTIGATOR' }],
   } }))

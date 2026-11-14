@@ -117,6 +117,12 @@ EXPECTED_NODE_TESTS |= frozenset(("membership.test.ts", title) for title in ('me
 EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'membership proxy permits only the exact UUID POST and keeps all other methods denied')})
 
 
+EVIDENCE_TITLES = ('evidence listing and metadata details support keyboard mobile layout and safe text', 'evidence loading empty results and unavailable identifiers send no unsupported requests', 'evidence cursor pages follow opaque server positions and recheck previous pages', 'evidence HTTP and network denials stay bounded without leaking response details', 'evidence malformed pages and details fail closed without private fields or previews', 'evidence stale route and page responses cannot replace newer case screens', 'evidence sign-out and account switching reject late successes errors and cursors', 'evidence concealed cross-case denials and real proxy boundaries keep byte workflows unavailable')
+EXPECTED_TESTS |= frozenset(("evidence.spec.ts", (), title, project) for title in EVIDENCE_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(("evidence-api.test.ts", title) for title in ('evidence reads use exact public GET contracts private Basic and no session cookies or bytes', 'evidence pagination reuses opaque case-bound cursors and preserves empty and terminal pages', 'evidence invalid identifiers and cursor injection are refused before requests', 'evidence rejects malformed fields unsafe integers private properties and invalid page contracts', 'evidence errors and unexpected statuses expose bounded feedback without retry', 'evidence sign-out aborts pending list detail headers and bodies', 'evidence account switching rejects stale successes unauthorized errors bodies and continuation cursors'))
+EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'evidence proxy allows only metadata GETs and bounded canonical pagination without challenge suppression')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())

@@ -57,6 +57,7 @@ def record_browser_result(result, runtime):
                  "case hidden 404", "case stale response",
                  "membership contracts and CSRF", "membership browser success", "membership duplicate",
                  "membership access boundaries", "membership challenge", "membership audit",
+                 "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
@@ -114,7 +115,8 @@ def run(jar, java):
             raise DemoFailure("Isolated PostgreSQL readiness timed out")
         credentials = []
         for username, role in (("synthetic-admin", "ADMIN"), ("synthetic-investigator", "INVESTIGATOR"),
-                               ("synthetic-analyst", "ANALYST"), ("synthetic-other", "INVESTIGATOR")):
+                               ("synthetic-analyst", "ANALYST"), ("synthetic-other", "INVESTIGATOR"),
+                               ("synthetic-auditor", "AUDITOR")):
             password = secrets.token_urlsafe(32)
             credentials.append({"username": username, "password": password, "role": role})
             provision = {**app_env, "VAULT_PROVISION_ENABLED": "true", "SPRING_MAIN_WEB_APPLICATION_TYPE": "none",
@@ -157,7 +159,7 @@ def run(jar, java):
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
                                  "missingId": str(uuid.uuid4()), "container": container}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, case creation/grants/contracts/isolation/audit, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, evidence metadata/pagination/authorization/audit, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

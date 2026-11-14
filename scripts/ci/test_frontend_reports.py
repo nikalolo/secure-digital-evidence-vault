@@ -75,6 +75,10 @@ NODE_TITLES["proxy.test.ts"] += ('membership proxy permits only the exact UUID P
 MEMBERSHIP_TITLES = ('membership keyboard success confirms exact grant with fresh CSRF and mobile accessibility', 'membership invalid UUID and missing responsibility focus accessible errors without POST', 'membership pending CSRF and POST prevent double submission and discard unmounted results', 'membership safely handles validation permission CSRF duplicate missing server network and uncertain results', 'membership failed CSRF bootstrap blocks POST and noninvestigators have no grant form', 'membership sign-out and account switch reject stale POST successes and unauthorized errors')
 
 
+EVIDENCE_TITLES = ('evidence listing and metadata details support keyboard mobile layout and safe text', 'evidence loading empty results and unavailable identifiers send no unsupported requests', 'evidence cursor pages follow opaque server positions and recheck previous pages', 'evidence HTTP and network denials stay bounded without leaking response details', 'evidence malformed pages and details fail closed without private fields or previews', 'evidence stale route and page responses cannot replace newer case screens', 'evidence sign-out and account switching reject late successes errors and cursors', 'evidence concealed cross-case denials and real proxy boundaries keep byte workflows unavailable')
+NODE_TITLES["evidence-api.test.ts"] = ('evidence reads use exact public GET contracts private Basic and no session cookies or bytes', 'evidence pagination reuses opaque case-bound cursors and preserves empty and terminal pages', 'evidence invalid identifiers and cursor injection are refused before requests', 'evidence rejects malformed fields unsafe integers private properties and invalid page contracts', 'evidence errors and unexpected statuses expose bounded feedback without retry', 'evidence sign-out aborts pending list detail headers and bodies', 'evidence account switching rejects stale successes unauthorized errors bodies and continuation cursors')
+NODE_TITLES["proxy.test.ts"] += ('evidence proxy allows only metadata GETs and bounded canonical pagination without challenge suppression',)
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -132,7 +136,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 60, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 76, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -169,6 +173,14 @@ def valid_report():
         spec.update(title=title, file='membership.spec.ts')
         membership['specs'].append(spec)
     report['suites'].append(membership)
+    evidence = copy.deepcopy(report['suites'][-1])
+    evidence.update(title='evidence.spec.ts', file='evidence.spec.ts')
+    evidence['specs'] = []
+    for title in EVIDENCE_TITLES:
+        spec = copy.deepcopy(report['suites'][-1]['specs'][0])
+        spec.update(title=title, file='evidence.spec.ts')
+        evidence['specs'].append(spec)
+    report['suites'].append(evidence)
     return report
 
 
@@ -194,12 +206,35 @@ class FrontendReportsTests(unittest.TestCase):
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
 
+    def test_every_evidence_browser_identity_is_required_and_cannot_be_skipped(self):
+        for index in range(len(EVIDENCE_TITLES)):
+            for project in range(2):
+                for missing in (True, False):
+                    self.report = valid_report()
+                    spec = self.report['suites'][-1]['specs'][index]
+                    if missing:
+                        del spec['tests'][project]
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_evidence_node_identity_is_required_and_cannot_be_skipped(self):
+        for title in NODE_TITLES['evidence-api.test.ts']:
+            for missing in (True, False):
+                root = node_report()
+                case = next(case for case in root if case.attrib['name'] == title)
+                if missing:
+                    root.remove(case)
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.reject_node(root)
+
     def test_every_membership_identity_is_required_and_cannot_be_skipped(self):
         for index in range(len(MEMBERSHIP_TITLES)):
             for project in range(2):
                 for missing in (True, False):
                     self.report = valid_report()
-                    spec = self.report['suites'][-1]['specs'][index]
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'membership.spec.ts')['specs'][index]
                     if missing:
                         del spec['tests'][project]
                     else:
@@ -211,7 +246,7 @@ class FrontendReportsTests(unittest.TestCase):
             for project in range(2):
                 for missing in (True, False):
                     self.report = valid_report()
-                    spec = self.report['suites'][-2]['specs'][index]
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'create-case.spec.ts')['specs'][index]
                     if missing:
                         del spec['tests'][project]
                     else:

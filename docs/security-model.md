@@ -69,8 +69,14 @@ after sign-out/account switching. Their grantor must be an active INVESTIGATOR
 with active MANAGER membership in that case; ADMIN has no bypass. Existing records
 cannot be updated or reactivated by this grant operation. Uncertain grant outcomes
 warn that access may already exist and are never retried automatically. The frontend
-does not expose a roster or user directory. Evidence and custody frontend workflows
-remain deferred. To prevent
+does not expose a roster or user directory. Stage 4A adds only case-scoped evidence
+metadata GETs with runtime DTO validation, opaque case-bound pagination and
+snapshot/unmount guards. INVESTIGATOR, ANALYST and AUDITOR need compatible active
+case memberships; ADMIN has no bypass. Concealed 404s disclose neither existence
+nor permission details. Filenames remain untrusted display text, and READY means
+publication rather than verified integrity. Browser-managed credentials are omitted
+on metadata reads; no storage paths, crypto internals, bytes or previews are
+rendered. Evidence upload/byte/verification and custody workflows remain deferred. To prevent
 native browser Basic dialogs on cookie-bearing calls, the trusted development
 UI proxy removes WWW-Authenticate only from explicit Basic GET /api/auth/csrf
 and exact POST /api/cases and POST /api/cases/{UUID}/memberships 401 responses,

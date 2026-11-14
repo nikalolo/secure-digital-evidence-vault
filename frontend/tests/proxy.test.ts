@@ -69,7 +69,7 @@ test('unsupported, malformed, and external targets are denied', () => {
     '/api/%61uth/me', '/api/auth/me/extra',
     `/api/cases/${c}/memberships/`, `/api/cases/${c}/memberships?x=1`, `/api/cases/${c}/memberships\n`,
     `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify`,
-    `/api/cases/${c}/evidence`, `/api/cases/${c}/evidence/${e}`,
+    `/api/cases/${c}/evidence/`, `/api/cases/${c}/evidence/${e}?x=1`,
     `/api/cases/${c}/evidence/${e}/download`, `/api/cases/${c}/evidence/${e}/custody`,
     '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
     '/api/auth/me?extra=1', '/api/cases#fragment', '/actuator/health?extra=1',
@@ -79,6 +79,24 @@ test('unsupported, malformed, and external targets are denied', () => {
     for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(isAllowedBackendRequest(method, path), false, path)
   }
   assert.equal(isAllowedBackendRequest(undefined, '/api/cases'), false)
+})
+
+test('evidence proxy allows only metadata GETs and bounded canonical pagination without challenge suppression', () => {
+  const caseId = 'abcdef01-abcd-abcd-abcd-abcdef012345'
+  for (const id of [caseId, caseId.toUpperCase()]) {
+    const path = `/api/cases/${id}/evidence`
+    for (const suffix of ['', `/${e}`, '?limit=1', '?limit=50', '?limit=100', '?cursor=opaque_A-9', '?limit=50&cursor=opaque_A-9']) {
+      assert.equal(isAllowedBackendRequest('GET', path + suffix), true)
+      assert.equal(suppressNativeChallenge('GET', path + suffix, 'Basic synthetic', 401), false)
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal(isAllowedBackendRequest(method, path + suffix), false)
+    }
+    for (const suffix of ['/', '?', '?limit=0', '?limit=101', '?limit=050', '?limit=-1', '?cursor=', '?cursor=x=',
+      '?cursor=' + 'x'.repeat(201), '?limit=50&limit=50', '?limit=50&cursor=x&extra=1', '?cursor=x&limit=50',
+      '?cursor=x%0a', '?cursor=x\n', '?limit=50#x', `/${e}/download`, `/${e}/verify`, `/${e}/custody`, `/${e}?limit=50`]) {
+      assert.equal(isAllowedBackendRequest('GET', path + suffix), false, suffix)
+    }
+  }
+  for (const path of ['/api/cases/invalid/evidence', `/api/cases/${c}/evidence/invalid`, `/api/cases/${c}/%65vidence`]) assert.equal(isAllowedBackendRequest('GET', path), false)
 })
 
  test('membership proxy permits only the exact UUID POST and keeps all other methods denied', () => {

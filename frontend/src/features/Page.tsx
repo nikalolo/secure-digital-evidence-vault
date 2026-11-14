@@ -4,6 +4,7 @@ import type { PageDefinition } from '../app/routes'
 import { UnavailableState } from '../components/States'
 import { Cases } from '../cases/Cases'
 import { CreateCase } from '../cases/CreateCase'
+import { EvidenceDiscovery } from '../evidence/EvidenceDiscovery'
 
 function Breadcrumbs({ title }: { title: string }) {
   const { caseId, evidenceId } = useParams()
@@ -31,9 +32,9 @@ export function Page({ page }: { page: PageDefinition }) {
     <Breadcrumbs title={page.title} />
     <div className="page-heading"><div><span className="eyebrow">{page.section}</span>
       <h1 ref={heading} tabIndex={-1}>{page.title}</h1><p className="lead">{page.description}</p></div>
-      <span className="phase-tag">{['cases', 'case', 'create', 'membership'].includes(page.kind) ? 'Cases connected' : 'Foundation preview'}</span>
+      <span className="phase-tag">{['evidenceList', 'evidence'].includes(page.kind) ? 'Metadata connected' : ['cases', 'case', 'create', 'membership'].includes(page.kind) ? 'Cases connected' : 'Foundation preview'}</span>
     </div>
-    {page.kind === 'create' ? <CreateCase /> : page.kind === 'cases' ? <Cases /> : (page.kind === 'case' || page.kind === 'membership') ? <Cases caseId={caseId} /> : page.kind === 'dashboard' ? <Dashboard /> : page.kind === 'security' ? <Security /> : <>
+    {page.kind === 'evidenceList' || page.kind === 'evidence' ? <EvidenceDiscovery key={`${caseId}/${evidenceId ?? ''}`} caseId={caseId} evidenceId={evidenceId} /> : page.kind === 'create' ? <CreateCase /> : page.kind === 'cases' ? <Cases /> : (page.kind === 'case' || page.kind === 'membership') ? <Cases caseId={caseId} /> : page.kind === 'dashboard' ? <Dashboard /> : page.kind === 'security' ? <Security /> : <>
       <div className="notice"><span aria-hidden="true">◇</span><p><strong>Placeholder page.</strong> Backend integration will be added in a later milestone.</p></div>
       <UnavailableState title={page.kind === 'notFound' ? 'This page is unavailable' : `${page.title} is not connected`}>{page.note}</UnavailableState>
       <nav className="page-links" aria-label="Related pages">
@@ -47,7 +48,7 @@ export function Page({ page }: { page: PageDefinition }) {
 
 function Dashboard() {
   return <>
-    <div className="notice"><span aria-hidden="true">◇</span><p><strong>Case creation, discovery and membership grants are connected.</strong> Open investigation cases to read authorized case records and grant access with case manager permission. Evidence and custody workflows remain previews.</p></div>
+    <div className="notice"><span aria-hidden="true">◇</span><p><strong>Cases and evidence metadata are connected.</strong> Open investigation cases for authorized records, membership grants and published evidence metadata. Evidence bytes and custody workflows remain previews.</p></div>
     <section className="overview-panel" aria-labelledby="overview-title">
       <div className="overview-copy"><span className="eyebrow">Investigation workspace</span><h2 id="overview-title">Evidence in context.<br />Responsibility made clear.</h2><p>Cases provide the context. Acquisition facts preserve the record. Custody history tracks accountable responsibility.</p><Link className="button button-primary" to="/cases">Explore cases <span aria-hidden="true">→</span></Link></div>
       <div className="workflow" aria-label="Planned evidence workflow"><span className="small-label">WORKFLOW STRUCTURE</span>

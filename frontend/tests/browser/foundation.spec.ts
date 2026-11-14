@@ -18,7 +18,7 @@ test('real HTTPS HTTP2 requests validate Host authority and Origin independently
       [{ ':authority': '127.0.0.1:5173', origin: 'https://untrusted.invalid' }, 403],
       [{ ':authority': '127.0.0.1:5173', host: 'localhost:5173' }, 403],
       [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/', ':method': 'POST' }, 404],
-      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/00000000-0000-0000-0000-000000000001/evidence' }, 404],
+      [{ ':authority': '127.0.0.1:5173', ':path': '/api/cases/00000000-0000-0000-0000-000000000001/evidence?limit=101' }, 404],
     ]
     for (const [headers, expected] of cases) {
       const response = await new Promise<import('node:http2').IncomingHttpHeaders>((resolve, reject) => {
@@ -69,7 +69,7 @@ test('every route supports direct entry, accessible landmarks, and honest placeh
     const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(accessibility.violations, path).toEqual([])
   }
-  expect(backendRequests.every(url => ['/api/auth/me', '/api/auth/csrf', '/api/cases', casePath.replace('/cases', '/api/cases')].includes(new URL(url).pathname))).toBe(true)
+  expect(backendRequests.every(url => ['/api/auth/me', '/api/auth/csrf', '/api/cases', casePath.replace('/cases', '/api/cases'), `${casePath.replace('/cases', '/api/cases')}/evidence`, evidencePath.replace('/cases', '/api/cases')].includes(new URL(url).pathname))).toBe(true)
 })
 
 test('navigation, active state, breadcrumbs, and browser history work', async ({ page }, testInfo) => {
@@ -129,7 +129,7 @@ test('skip link reaches main content and proxy rejects mutations and unsupported
   await page.getByRole('link', { name: 'Skip to main content' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('main')).toBeFocused()
-  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/api/cases?limit=50', `${casePath.replace('/cases', '/api/cases')}/evidence`, `${evidencePath.replace('/cases', '/api/cases')}/download`, `${evidencePath.replace('/cases', '/api/cases')}/custody`, '/actuator/env', '/actuator/health/db']) {
+  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/api/cases?limit=50', `${casePath.replace('/cases', '/api/cases')}/evidence?limit=101`, `${evidencePath.replace('/cases', '/api/cases')}/download`, `${evidencePath.replace('/cases', '/api/cases')}/custody`, '/actuator/env', '/actuator/health/db']) {
     expect((await request.get(path)).status()).toBe(404)
   }
   // The dev boundary must reject this before it can reach the backend.

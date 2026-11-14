@@ -3,6 +3,7 @@
 import { chromium, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { cleanup } from './cleanup.mjs'
+import { checkEvidenceDiscovery } from './evidence.mjs'
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk
@@ -454,6 +455,9 @@ try {
   // Validation, CSRF, duplicate and authentication rejections add no service grant/denial audit.
   require(audit === '2|4|3')
   await login(accounts[1])
+  const evidencePaths = await checkEvidenceDiscovery({ page, context, accounts, container,
+    caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
+    basic, login, signOut, navigate, setStage: value => { stage = value } })
   stage = 'local sign-out'
   await signOut()
   require(await page.evaluate(async () => {
@@ -468,7 +472,7 @@ try {
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
-  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path)))
+  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path)))
   await context.close()
 } catch {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)

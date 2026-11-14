@@ -1,6 +1,6 @@
 # Evidence lifecycle demo
 
-For authentication and case creation/read/membership browser acceptance with Secure cookies enabled, use
+For authentication, case creation/read/membership and evidence metadata browser acceptance with Secure cookies enabled, use
 [`scripts/demo/frontend_auth.py`](../scripts/demo/frontend_auth.py) as described in
 [the frontend guide](frontend.md#isolated-real-backend-acceptance). It uses its own
 disposable environment, seeds one synthetic case through the CSRF-protected API,
@@ -8,7 +8,15 @@ and verifies form creation and membership grants, fresh-CSRF enforcement, exact
 case/grant contracts, duplicates, authorization boundaries and account isolation.
 The grant checks inspect real assignment/denial audit counts and scoped new-member
 case access. Fixture-only SQL deactivation exercises real Basic 401 challenges on
-reads, creation and grants. It performs no evidence or custody operations.
+reads, creation and grants. Stage 4A also seeds 53 READY and three unpublished
+database-only synthetic acquisition fixtures through the existing constraints,
+without files or ciphertext, then checks real metadata pagination, details,
+manager/investigator/analyst/auditor access, ADMIN/cross-case/hidden-state denials,
+opaque cursor case binding and metadata audit effects. Protected acquisition,
+security, byte-read and custody snapshots must remain unchanged by metadata GETs.
+The AUDITOR identity is provisioned offline and receives a real case grant through
+the existing membership API. No evidence upload, byte download, verification or
+custody workflow is invoked by this browser harness.
 The lifecycle harness below remains a separate HTTP-only demonstration.
 
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.
