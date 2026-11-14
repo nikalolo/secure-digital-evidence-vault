@@ -126,6 +126,9 @@ test('resizing an open mobile menu restores focus to desktop navigation', async 
 
 test('skip link reaches main content and proxy rejects mutations and unsupported routes', async ({ page, request }) => {
   await page.goto('/')
+  // Finish the signed-out redirect and route focus before testing user focus.
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('heading', { level: 1, name: 'Login', exact: true })).toBeFocused()
   await page.getByRole('link', { name: 'Skip to main content' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('main')).toBeFocused()
