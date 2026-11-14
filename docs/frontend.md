@@ -1,10 +1,122 @@
-# Frontend authentication and cases
+# Frontend authentication, cases and evidence metadata
 
-Milestone 3B-2 connects case membership grants, creation, discovery and details to the existing
-Spring Boot backend. Authentication retains the private in-memory client and
-identity-plus-CSRF bootstrap. Evidence and custody screens remain
-explicitly labelled previews. There is no file selection or evidence request.
+Stage 4A connects case-scoped evidence metadata listing and details alongside the
+completed case and membership workflows. Authentication retains the private
+in-memory client and identity-plus-CSRF bootstrap. Evidence upload, byte retrieval,
+verification and custody workflows remain unavailable. There is no file selection
+or evidence-byte request.
 Backend code, security configuration, migrations and dependencies are unchanged.
+
+## Stage 4A evidence discovery
+
+Source contracts were checked against `EvidenceMetadataController`,
+`EvidenceMetadataService`, V8's locked authorization helper, the HTTP security
+configuration and PostgreSQL integration assertions, rather than inferred from
+preview routes. See [backend metadata semantics](evidence-metadata-discovery.md).
+
+| Endpoint | Verified contract |
+| --- | --- |
+| `GET /api/cases/{caseId}/evidence` | 200 `{items, nextCursor}`; optional `limit` defaults to 50, accepts 1–100; optional `cursor`. |
+| `GET /api/cases/{caseId}/evidence/{evidenceId}` | 200 metadata for a READY record bound to both identifiers. No query parameters are used. |
+
+Each record has exactly `id`, `originalFilename`, `receivedAt`, `submittedBy`,
+`byteCount`, `sha256`, `status`. The UI validates complete UUIDs, bounded nonempty
+filename text, valid UTC timestamps with PostgreSQL microsecond precision,
+positive safe-integer byte counts, lowercase 64-character SHA-256 and READY.
+Unexpected/private properties, missing fields, duplicate IDs, over-sized pages,
+malformed/nonprogressing cursors and unexpected successful HTTP statuses fail
+closed. Integers beyond JavaScript's exact safe range are rejected. Filenames
+are untrusted React text, never interpreted as markup, URLs or filesystem paths.
+No storage identifier/path, key, nonce, account detail or evidence bytes are shown.
+
+The backend requires an active role-compatible membership in the requested case:
+INVESTIGATOR with MANAGER/INVESTIGATOR responsibility, ANALYST with ANALYST, or
+AUDITOR with AUDITOR. ADMIN has no automatic access, even with an old MANAGER
+row. Global roles do not grant frontend permissions. Every page and detail read
+rechecks server authorization and requires the backend's metadata audit commit.
+
+Missing/nonmember cases, incompatible roles, unknown/cross-case evidence and
+STAGING/FAILED/unpublished records share concealed 404 behavior. The UI does not
+distinguish existence from access. A defensive 403 produces fixed denied feedback;
+401 clears authentication; 400 offers a fresh first-page scan; 5xx, transport and
+invalid-response failures show bounded messages without response diagnostics.
+Only explicit retry/start-over requests another read. Each read can append a new
+metadata audit observation; development StrictMode can replay mount reads.
+
+`evidence/api.ts` uses the existing explicit Basic client with no-store,
+same-origin mode, redirect rejection and browser-managed credentials omitted.
+Metadata GETs need no CSRF token/session cookie and do not suppress Basic
+challenges. The existing fresh-CSRF/session handling for case commands is intact.
+Host, Origin, HTTP/2 authority, TLS and CORS settings are unchanged.
+
+`EvidenceDiscovery.tsx` scopes state and pending responses to authentication
+snapshot, case, evidence ID and current cursor. Effect cleanup prevents old
+navigation/page responses from updating a newer screen; the authentication
+generation guard also rejects late headers/bodies/401s after account changes or
+local sign-out. No records, credentials or cursor state are persisted.
+
+Lists request 50 records at a time and reuse the server's opaque nextCursor
+unchanged. Tokens are never decoded or used as authorization; local wrappers bind
+them to their originating case. Previous requests the prior position again;
+Start over requests the first page. Detail navigation/return starts a fresh list,
+and case/session changes discard continuation history. The UI shows a navigation
+page number and returned count, with no fabricated total or completeness claim.
+Ordering is ascending acquisition time then evidence UUID. Pages are live views:
+concurrent publication behind a used cursor requires restarting to discover it.
+There is no cross-request snapshot or forensic export guarantee.
+
+Only the two exact metadata GET paths were added to the proxy. List queries must
+use canonical `limit=1..100`, `cursor=<1..200 URL-safe unpadded characters>`, or
+`limit=...&cursor=...`. Leading-zero limits, unknown/duplicate parameters, alternate
+ordering, encoded/path variants, detail queries and unsupported methods are
+rejected locally. This is a deliberately narrow subset of backend query ordering.
+Upload, download, verification and custody endpoints remain denied at this edge.
+
+The case-details link, metadata cards, detail fields, live loading/error/page
+announcements and native pagination controls follow the existing UI patterns.
+READY is labelled as publication only, and the digest as an acquisition baseline;
+neither is presented as a successful integrity observation. There are no file
+inputs, previews or byte-action controls.
+
+Verification on Windows/Chrome: typecheck, lint and production build passed;
+53 Node tests, 76 desktop/mobile browser executions and 27 Python report-gate
+regressions passed. The actual report gate passed with every expected identity
+and zero skips. An initial browser run exposed StrictMode mount-read replay in
+test counts; assertions now distinguish mount reads from exact cursor progression
+without changing application security or disabling StrictMode.
+
+The extended isolated HTTPS/unmodified Spring Boot/PostgreSQL acceptance also
+passed. It used 53 READY plus three hidden database-only synthetic fixtures, no
+files or ciphertext, and verified default 50+3 pages with timestamp ties, exact
+seven-field details, an empty case, hidden-state and cross-case 404s, rejection of
+a cursor from another case, all compatible responsibilities including AUDITOR,
+ADMIN denial and the unchanged unauthenticated Basic challenge. Metadata audit
+outcomes/count constraints were checked. Acquisition, security, ingestion,
+byte-read and custody snapshots stayed unchanged by metadata GETs. Its existing
+Windows Job Object/browser cleanup and exact labelled-container cleanup completed.
+Mocked tests cover delayed metadata bodies/account races; live delayed-response
+coverage remains the existing case-read test. The full Java suite was not rerun.
+
+The final patch/unignored-new-file secret scan and whitespace checks passed.
+No backend, migration, package/lockfile or workflow changed. Hosted CI is not
+executed or claimed in this uncommitted task. No staging, commit, push or PR.
+Other browsers and manual assistive-technology review remain unverified. Production
+HTTPS hosting/challenge handling and metadata/audit retention remain deployment
+requirements. No upload, byte access, verification or custody workflow was added.
+
+Stage 4A changed-file inventory:
+
+- Runtime: `frontend/src/evidence/api.ts`, `EvidenceDiscovery.tsx`,
+  `frontend/src/app/routes.ts`, `frontend/src/cases/Cases.tsx`,
+  `frontend/src/features/Page.tsx`, `frontend/src/styles.css`,
+  `frontend/config/proxy-policy.ts`.
+- Tests: `frontend/tests/evidence-api.test.ts`, `tests/browser/evidence.spec.ts`,
+  `auth-fixture.ts`, `foundation.spec.ts`, and `frontend/tests/proxy.test.ts`.
+- Harness/gates: `frontend/tests/integration/evidence.mjs`, `authentication.mjs`,
+  `scripts/demo/frontend_auth.py`, `scripts/ci/frontend_reports.py`,
+  `scripts/ci/test_frontend_reports.py`.
+- Documentation: `docs/frontend.md`, `docs/security-model.md`, `docs/demo.md`;
+  the existing ignored `PLANS.md` records local status.
 
 ## Case contracts and architecture
 
@@ -332,8 +444,8 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of thirty named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 45 named
+fail-closed CI check requiring each of thirty-eight named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 53 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
@@ -360,9 +472,9 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/cases/new` | Connected case creation for INVESTIGATOR identities |
 | `/cases/:caseId` | Server-authorized case details and additive membership grant form |
 | `/cases/:caseId/membership` | Connected grant form within authorized case context |
-| `/cases/:caseId/evidence` | Evidence discovery preview |
+| `/cases/:caseId/evidence` | Connected case-scoped metadata listing with opaque cursor navigation |
 | `/cases/:caseId/evidence/upload` | Upload preview; no file input |
-| `/cases/:caseId/evidence/:evidenceId` | Evidence details preview |
+| `/cases/:caseId/evidence/:evidenceId` | Connected public acquisition metadata; no bytes or previews |
 | `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
 | `/security` | Static security information and limitations |
 | Any unmatched route | Not-found page |
@@ -407,15 +519,16 @@ belong in `VITE_*` variables, which would be bundled into browser code.
 
 The development proxy retains the fixed target **http://127.0.0.1:8080**. It allows
 only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
-`/api/cases/{UUID}`, and `/actuator/health`, plus exact `POST /api/cases` and
-`POST /api/cases/{UUID}/memberships`. Query variants are rejected because
-none of these endpoints exposes a query contract. Evidence routes previously
-allowed by the foundation are now denied.
+`/api/cases/{UUID}`, `/api/cases/{UUID}/evidence`,
+`/api/cases/{UUID}/evidence/{UUID}` and `/actuator/health`, plus exact
+`POST /api/cases` and `POST /api/cases/{UUID}/memberships`. Only evidence list
+pagination supports the canonical queries described above; other query variants
+are rejected.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
-business routes beyond case creation/discovery/details and membership grants.
-Evidence, custody and all unsupported commands remain denied.
+business routes beyond case creation/discovery/details, membership grants and
+evidence metadata GETs. Evidence bytes, custody and unsupported commands remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -496,7 +609,7 @@ python scripts/demo/frontend_auth.py --java 'C:\Program Files\Eclipse Adoptium\j
 
 Run this as the ordinary host user (the private-directory owner). It uses the
 existing offline provisioning path and disposable tmpfs PostgreSQL fixture with
-generated ADMIN, manager and nonmanager INVESTIGATOR, and ANALYST identities. Passwords pass to the browser subprocess
+generated ADMIN, manager and nonmanager INVESTIGATOR, ANALYST and AUDITOR identities. Passwords pass to the browser subprocess
 through a private pipe, never argv or files. It starts the unmodified backend with
 Secure cookies enabled and the real HTTPS Vite proxy. One synthetic case is seeded
 through the supported case-creation API before the browser starts. The fixture
@@ -514,7 +627,9 @@ nonmember investigator are denied. Missing/invalid CSRF, malformed fields,
 nonexistent targets and incompatible roles are rejected. Operator-only read SQL
 checks exact `MEMBERSHIP_ASSIGNED`/`MEMBERSHIP_DENIED` counts and the active rows,
 including no service grant/denial audit from validation, CSRF, authentication or
-duplicate failures. There is no evidence or custody workflow.
+duplicate failures. Stage 4A then adds database-only synthetic metadata fixtures,
+a real AUDITOR case grant and the metadata-only acceptance described above. No
+evidence upload, byte retrieval, verification or custody workflow is exercised.
 The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.

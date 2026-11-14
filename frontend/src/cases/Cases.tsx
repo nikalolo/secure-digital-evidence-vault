@@ -66,6 +66,7 @@ function CreatedAt({ value }: { value: string }) {
 function CaseDetails({ item }: { item: InvestigationCase }) {
   return <section className="info-card case-details" aria-labelledby="case-title">
     <h2 id="case-title">{item.title}</h2>
+    <Link className="button" to={`/cases/${item.id}/evidence`}>Browse evidence metadata</Link>
     <dl>
       <dt>Case ID</dt><dd>{item.id}</dd>
       <dt>Description</dt><dd className="case-description">{item.description || 'No description provided.'}</dd>
