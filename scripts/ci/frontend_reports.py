@@ -111,6 +111,12 @@ EXPECTED_NODE_TESTS |= frozenset(("create-case.test.ts", title) for title in ('c
  'creation account switching rejects stale successes errors bodies and CSRF before POST'))
 
 
+MEMBERSHIP_TITLES = ('membership keyboard success confirms exact grant with fresh CSRF and mobile accessibility', 'membership invalid UUID and missing responsibility focus accessible errors without POST', 'membership pending CSRF and POST prevent double submission and discard unmounted results', 'membership safely handles validation permission CSRF duplicate missing server network and uncertain results', 'membership failed CSRF bootstrap blocks POST and noninvestigators have no grant form', 'membership sign-out and account switch reject stale POST successes and unauthorized errors')
+EXPECTED_TESTS |= frozenset(("membership.spec.ts", (), title, project) for title in MEMBERSHIP_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(("membership.test.ts", title) for title in ('membership sends exact fields once with fresh CSRF private Basic and session cookie', 'membership validates exact UUID and responsibility before sending', 'membership maps 400 401 403 404 and 409 without exposing server bodies or retrying', 'membership treats server network unexpected status and malformed success as uncertain without retry', 'membership CSRF refresh rejection never sends a POST', 'membership sign-out aborts pending POST and rejects late headers and bodies', 'membership account switching rejects stale successes errors bodies and CSRF before POST'))
+EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'membership proxy permits only the exact UUID POST and keeps all other methods denied')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { authentication, AuthenticationError } from '../auth/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { CASE_LIMIT, getCase, listCases, type InvestigationCase } from './api'
+import { GrantMembership } from './GrantMembership'
 
 type Context = ReturnType<typeof authentication.getSnapshot>
 type Result = { context: Context; caseId: string | undefined } & (
@@ -44,7 +45,7 @@ export function Cases({ caseId }: { caseId?: string }) {
       : current.status === 'error' ? <>
         <ErrorState title="Unable to load case data">{current.message}</ErrorState>
         <button className="button" type="button" onClick={() => { setResult(null); setAttempt(value => value + 1) }}>Try again</button>
-      </> : caseId !== undefined ? <CaseDetails item={current.cases[0]} /> : <>
+      </> : caseId !== undefined ? <><CaseDetails item={current.cases[0]} /><GrantMembership key={`${caseId}`} caseId={caseId} /></> : <>
         <p className="muted">Only cases available to your current account are shown. Ordered by creation time, then case ID.</p>
         <p className="muted">The server returns at most {CASE_LIMIT} cases. Pagination and a total count are not available.</p>
         {current.cases.length === CASE_LIMIT && <p role="status" className="notice">The 100-case limit has been reached. Additional authorized cases may exist; you can open a known case address directly.</p>}

@@ -112,6 +112,10 @@ test('creation pending submission prevents duplicates and unmounted responses ca
   await page.getByLabel('Title (required)', { exact: true }).press('Enter')
   await accessible(page)
   await page.getByRole('link', { name: 'Return to cases' }).click()
+  // The Link schedules a React transition; click completion alone does not prove unmount.
+  // Keep the POST pending until the destination is rendered and the creation form is gone.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Investigation cases')
+  await expect(page.getByRole('region', { name: 'Case creation', exact: true })).toHaveCount(0)
   const delivered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
   release()
   const response = await delivered

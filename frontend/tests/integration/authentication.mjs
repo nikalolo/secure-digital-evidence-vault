@@ -8,6 +8,7 @@ let input = ''
 for await (const chunk of process.stdin) input += chunk
 const fixture = JSON.parse(input)
 const { accounts, case: investigation, missingId, container } = fixture
+const initialCaseId = investigation.id
 const frontend = spawn(process.execPath, ['tests/https-test-server.mjs'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
 let browser
 let stage = 'HTTPS startup'
@@ -37,9 +38,14 @@ try {
   let nativeChallenges = 0
   let monitorFailed = false
   let deactivateNextCreation = false
+  let deactivateNextMembership = false
   protocol.on('Fetch.requestPaused', event => {
     if (deactivateNextCreation && event.request.method === 'POST' && new URL(event.request.url).pathname === '/api/cases') {
       deactivateNextCreation = false
+      try { setInvestigatorActive(false) } catch { monitorFailed = true }
+    }
+    if (deactivateNextMembership && event.request.method === 'POST' && new URL(event.request.url).pathname.endsWith('/memberships')) {
+      deactivateNextMembership = false
       try { setInvestigatorActive(false) } catch { monitorFailed = true }
     }
     void protocol.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => { monitorFailed = true })
@@ -339,6 +345,115 @@ try {
   await signOut()
   await login(accounts[1])
   validateCase(await (await read(casePath, 200)).json())
+  stage = 'membership contracts and CSRF'
+  const membershipPath = `/api/cases/${investigation.id}/memberships`
+  const identityFor = async account => {
+    const response = await context.request.get('https://127.0.0.1:5173/api/auth/me', { headers: { Authorization: basic(account) }, maxRetries: 0, maxRedirects: 0 })
+    require(response.status() === 200)
+    const identity = await response.json()
+    await response.dispose()
+    require(/^[0-9a-f-]{36}$/.test(identity.id))
+    return identity.id
+  }
+  const analystId = await identityFor(accounts[2])
+  const otherId = await identityFor(accounts[3])
+  const fields = { userId: analystId, responsibility: 'ANALYST' }
+  const grantRequest = async (account, fields, expected, token, path = membershipPath) => {
+    const status = await page.evaluate(async ({ authorization, fields, token, path }) => {
+      const response = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: { Authorization: authorization, 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-TOKEN': token } : {}) }, body: JSON.stringify(fields) })
+      return response.status
+    }, { authorization: basic(account), fields, token, path })
+    require(status === expected)
+  }
+  await grantRequest(accounts[1], fields, 403)
+  await grantRequest(accounts[1], fields, 403, 'synthetic-invalid-token')
+  for (const invalid of [{}, { userId: 'invalid', responsibility: 'ANALYST' }, { ...fields, responsibility: 'ADMIN' },
+    { ...fields, responsibility: 'MANAGER' }, { ...fields, userId: missingId }]) {
+    await grantRequest(accounts[1], invalid, 400, await tokenFor(accounts[1]))
+  }
+  await grantRequest(accounts[0], fields, 403, await tokenFor(accounts[0]))
+  await grantRequest(accounts[3], fields, 403, await tokenFor(accounts[3]))
+  const anonymousToken = await tokenFor(accounts[1])
+  const anonymousCookie = (await context.cookies()).find(cookie => cookie.name === 'JSESSIONID')
+  const anonymousDenial = await context.request.post('http://127.0.0.1:8080' + membershipPath, {
+    headers: { Cookie: `JSESSIONID=${anonymousCookie.value}`, 'X-CSRF-TOKEN': anonymousToken }, data: fields, maxRetries: 0, maxRedirects: 0,
+  })
+  require(anonymousDenial.status() === 401 && anonymousDenial.headers()['www-authenticate'] === 'Basic realm="Realm"')
+  await anonymousDenial.dispose()
+  stage = 'membership browser success'
+  await expect(page.getByRole('button', { name: 'Grant membership', exact: true })).toBeVisible()
+  await page.getByLabel('Target user UUID (required)', { exact: true }).fill(analystId)
+  await page.getByLabel('Responsibility (required)', { exact: true }).selectOption('ANALYST')
+  const grantResponse = page.waitForResponse(response => new URL(response.url()).pathname === membershipPath)
+  await page.getByRole('button', { name: 'Grant membership', exact: true }).click()
+  const granted = await grantResponse
+  require(granted.status() === 201)
+  require(JSON.stringify(granted.request().postDataJSON()) === JSON.stringify(fields))
+  require(granted.request().headers().authorization === basic(accounts[1]) && Boolean(granted.request().headers()['x-csrf-token']))
+  const membership = await granted.json()
+  require(Object.keys(membership).sort().join(',') === 'active,assignedAt,assignedBy,caseId,responsibility,userId')
+  require(membership.caseId === investigation.id && membership.userId === analystId && membership.responsibility === 'ANALYST')
+  require(membership.active === true && membership.assignedBy === investigation.createdBy && Number.isFinite(Date.parse(membership.assignedAt)))
+  await expect(page.getByRole('status')).toContainText(`Membership granted: ${analystId} as ANALYST.`)
+  require((await context.cookies()).every(cookie => cookie.secure && cookie.httpOnly && cookie.sameSite === 'Strict'))
+  stage = 'membership duplicate'
+  const duplicate = page.waitForResponse(response => new URL(response.url()).pathname === membershipPath)
+  await page.getByRole('button', { name: 'Grant membership', exact: true }).click()
+  require((await duplicate).status() === 409)
+  await expect(page.getByRole('alert')).toContainText('possibly inactive')
+  await expect(page.getByRole('status')).not.toContainText('Membership granted:')
+  await grantRequest(accounts[1], { userId: otherId, responsibility: 'INVESTIGATOR' }, 201, await tokenFor(accounts[1]))
+  stage = 'membership access boundaries'
+  await signOut(); await login(accounts[2])
+  validateCase(await (await read(casePath, 200)).json())
+  await expect(page.getByRole('button', { name: 'Grant membership', exact: true })).toHaveCount(0)
+  const analystCases = await (await read('/cases', 200)).json()
+  require(analystCases.length === 1 && analystCases[0].id === investigation.id)
+  await read(`/cases/${initialCaseId}`, 404)
+  await grantRequest(accounts[2], { userId: otherId, responsibility: 'MANAGER' }, 403, await tokenFor(accounts[2]))
+  await signOut(); await login(accounts[3])
+  validateCase(await (await read(casePath, 200)).json())
+  // Investigator membership permits case reads but does not confer MANAGER authority.
+  await page.getByLabel('Target user UUID (required)', { exact: true }).fill(analystId)
+  await page.getByLabel('Responsibility (required)', { exact: true }).selectOption('ANALYST')
+  const insufficient = page.waitForResponse(response => new URL(response.url()).pathname === membershipPath)
+  await page.getByRole('button', { name: 'Grant membership', exact: true }).click()
+  require((await insufficient).status() === 403)
+  await expect(page.getByRole('alert')).toContainText('permission or CSRF session')
+  await signOut(); await login(accounts[1]); await read(casePath, 200)
+  stage = 'membership challenge'
+  await protocol.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
+  await page.getByLabel('Target user UUID (required)', { exact: true }).fill(analystId)
+  await page.getByLabel('Responsibility (required)', { exact: true }).selectOption('ANALYST')
+  deactivateNextMembership = true
+  const membershipToken = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/csrf')
+  const challenge = page.waitForResponse(response => new URL(response.url()).pathname === membershipPath)
+  await page.getByRole('button', { name: 'Grant membership', exact: true }).click()
+  const challenged = await challenge
+  require(challenged.status() === 401 && await challenged.headerValue('www-authenticate') === null)
+  await expect(page).toHaveURL('https://127.0.0.1:5173/login')
+  require(!deactivateNextMembership && nativeChallenges === 0 && !monitorFailed)
+  const csrfForChallenge = await (await membershipToken).json()
+  const challengeCookie = (await context.cookies()).find(cookie => cookie.name === 'JSESSIONID')
+  const upstreamMembership = await context.request.post('http://127.0.0.1:8080' + membershipPath, {
+    headers: { Authorization: basic(accounts[1]), Cookie: `JSESSIONID=${challengeCookie.value}`, 'X-CSRF-TOKEN': csrfForChallenge.token }, data: fields, maxRetries: 0, maxRedirects: 0,
+  })
+  require(upstreamMembership.status() === 401 && upstreamMembership.headers()['www-authenticate'] === 'Basic realm="Realm"')
+  await upstreamMembership.dispose()
+  await protocol.send('Fetch.disable')
+  setInvestigatorActive(true)
+  stage = 'membership audit'
+  require(/^[0-9a-f-]{36}$/.test(investigation.id))
+  const audit = execFileSync('docker', ['exec', '--interactive', container, 'psql', '-X', '--set=ON_ERROR_STOP=1',
+    '--username', 'vault_admin', '--dbname', 'evidence_vault', '--tuples-only', '--no-align'], {
+    input: `SELECT (SELECT count(*) FROM vault.security_event WHERE case_id='${investigation.id}' AND action='MEMBERSHIP_ASSIGNED' AND actor_id='${investigation.createdBy}' AND target_user_id IN ('${analystId}','${otherId}')), (SELECT count(*) FROM vault.security_event WHERE case_id='${investigation.id}' AND action='MEMBERSHIP_DENIED'), (SELECT count(*) FROM vault.case_membership WHERE case_id='${investigation.id}' AND active);`,
+    encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 10_000,
+  }).trim()
+  // 2 grants, 4 policy denials (admin, nonmember, analyst, nonmanager), 3 members.
+  // Validation, CSRF, duplicate and authentication rejections add no service grant/denial audit.
+  require(audit === '2|4|3')
+  await login(accounts[1])
   stage = 'local sign-out'
   await signOut()
   require(await page.evaluate(async () => {
@@ -353,7 +468,7 @@ try {
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
-  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`].includes(path)))
+  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path)))
   await context.close()
 } catch {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)

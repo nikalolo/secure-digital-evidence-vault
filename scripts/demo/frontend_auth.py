@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in real browser/auth and case creation/read acceptance; disposable PostgreSQL."""
+"""Opt-in real browser/auth and case creation/read/grant acceptance; disposable PostgreSQL."""
 import argparse
 import base64
 import json
@@ -55,6 +55,8 @@ def record_browser_result(result, runtime):
                  "case discovery", "case details", "case missing 404", "case missing 404 body",
                  "case nonmember sign-in", "case nonmember list", "case nonmember 404", "case nonmember 404 body",
                  "case hidden 404", "case stale response",
+                 "membership contracts and CSRF", "membership browser success", "membership duplicate",
+                 "membership access boundaries", "membership challenge", "membership audit",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
@@ -111,12 +113,13 @@ def run(jar, java):
         else:
             raise DemoFailure("Isolated PostgreSQL readiness timed out")
         credentials = []
-        for username, role in (("synthetic-admin", "ADMIN"), ("synthetic-investigator", "INVESTIGATOR")):
+        for username, role in (("synthetic-admin", "ADMIN"), ("synthetic-investigator", "INVESTIGATOR"),
+                               ("synthetic-analyst", "ANALYST"), ("synthetic-other", "INVESTIGATOR")):
             password = secrets.token_urlsafe(32)
             credentials.append({"username": username, "password": password, "role": role})
             provision = {**app_env, "VAULT_PROVISION_ENABLED": "true", "SPRING_MAIN_WEB_APPLICATION_TYPE": "none",
                          "VAULT_PROVISION_USERNAME": username, "VAULT_PROVISION_ROLE": role, "VAULT_PROVISION_PASSWORD": password}
-            with (runtime / f"provision-{role.lower()}.log").open("wb") as log:
+            with (runtime / f"provision-{username}.log").open("wb") as log:
                 result = subprocess.run([java, "-jar", str(jar)], env=provision, stdout=log,
                                         stderr=subprocess.STDOUT, timeout=120, cwd=ROOT)
             require(result.returncode == 0, "Synthetic provisioning failed; inspect private log")
@@ -154,7 +157,7 @@ def run(jar, java):
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
                                  "missingId": str(uuid.uuid4()), "container": container}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, case creation/contracts/isolation, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, case creation/grants/contracts/isolation/audit, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

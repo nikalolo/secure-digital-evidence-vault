@@ -116,7 +116,7 @@ main { width: 100%; max-width: 1450px; margin: 0 auto; padding: 30px 42px 60px; 
 .case-form { max-width: 760px; overflow-wrap: anywhere; }
 .case-form form { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; }
 .case-form label { font-size: 14px; font-weight: 600; }
-.case-form input, .case-form textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; background: var(--background); color: var(--text); font: inherit; }
+.case-form input, .case-form textarea, .case-form select { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; background: var(--background); color: var(--text); font: inherit; }
 .case-form textarea { resize: vertical; }
 .case-form [aria-invalid="true"] { border-color: var(--danger); }
 .case-form [role="alert"], .field-error { color: var(--danger); }
