@@ -1,8 +1,8 @@
 # Frontend authentication and cases
 
-Milestone 3B-1 connects case creation, discovery and details to the existing
+Milestone 3B-2 connects case membership grants, creation, discovery and details to the existing
 Spring Boot backend. Authentication retains the private in-memory client and
-identity-plus-CSRF bootstrap. Membership, evidence and custody screens remain
+identity-plus-CSRF bootstrap. Evidence and custody screens remain
 explicitly labelled previews. There is no file selection or evidence request.
 Backend code, security configuration, migrations and dependencies are unchanged.
 
@@ -62,7 +62,8 @@ The isolated Chrome run demonstrated that a cookie-bearing Fetch POST can enter
 native HTTP authentication on a real 401. Fetch cannot independently retain the
 HttpOnly CSRF cookie and omit browser-managed HTTP authentication. The development
 proxy therefore removes only `WWW-Authenticate` on 401 responses to explicit Basic
-`GET /api/auth/csrf` and `POST /api/cases`. It preserves status, body, cookies and
+`GET /api/auth/csrf`, `POST /api/cases` and exact
+`POST /api/cases/{UUID}/memberships`. It preserves status, body, cookies and
 all server authorization checks. Case/identity read challenges, other statuses,
 missing/non-Basic headers, paths and methods remain unchanged. This is a trusted
 UI-edge behavior, not a backend policy change. Production HTTPS hosting must
@@ -72,7 +73,113 @@ design before this client is deployed. Chromium's
 shows credential mode passed to network handling; its explicit no-prompt flag is
 limited to particular request types/URL credentials, which this client does not use.
 
-## Milestone 3B-1 creation behavior
+## Milestone 3B-2 membership grants
+
+Verified against `CaseController.AssignMember`, `CaseMembership`, `CaseService`,
+the V7 authorization helper, `SecurityConfiguration` and membership authorization,
+duplicate, audit rollback and concurrency tests in `EvidenceVaultApplicationIT`.
+The backend and migrations are unchanged.
+
+| Contract | Behavior |
+| --- | --- |
+| `POST /api/cases/{UUID}/memberships` | JSON `userId` (UUID) and `responsibility`; both required. |
+| Responsibilities | `MANAGER`, `INVESTIGATOR`, `ANALYST`, `AUDITOR`, with exact enum casing. |
+| Grantor | Active INVESTIGATOR with active MANAGER membership in this specific case. ADMIN has no bypass. |
+| Target | Active identity with matching global role; MANAGER requires INVESTIGATOR. No directory or username lookup API is assumed. |
+| Success | 201 JSON: `caseId`, `userId`, `responsibility`, `active`, `assignedBy`, `assignedAt`. No Location header is promised. |
+| 400 | Invalid/missing fields, unknown enum/UUID, nonexistent or inactive target, or incompatible target global role after grantor authorization. |
+| 401 | Missing, invalid or disabled Basic identity; CSRF filters can reject an unsafe unauthenticated request first. |
+| 403 | Missing/invalid CSRF or insufficient grant authority. A nonexistent case also lacks the required manager membership and returns 403 for a syntactically valid grant. |
+| 409 | A target membership row already exists, including an inactive row, after eligibility checks. This operation cannot update or reactivate it. |
+| 404 | Handled defensively for unavailable routes/resources; not the service's missing-case grant contract. |
+
+Successful grants and `MEMBERSHIP_ASSIGNED` audit commit in the same transaction.
+Policy denials record `MEMBERSHIP_DENIED` independently after rollback. Validation,
+CSRF, authentication and duplicate rejection do not produce these service audit
+events. Audit failure rolls back a grant; denial-audit failure preserves denial.
+These runtime append-only events are not independent tamper evidence against a
+privileged database operator. The frontend does not invent an audit-query API.
+
+`GrantMembership.tsx` appears after authorized case details, including on the
+existing `/cases/:caseId/membership` route. It warns that the action grants access
+to potentially sensitive evidence, uses a known UUID and the four backend roles,
+focuses associated field errors, and requires explicit submission. Pending CSRF
+and POST work share a synchronous duplicate-submission guard. Global role only
+controls presentation: the case read contract exposes no caller responsibility,
+so the server remains authoritative for INVESTIGATOR users who are not managers.
+
+`membership.ts` sends only the two supported fields through the unchanged private
+authentication client. Each grant obtains fresh session-bound CSRF, sends explicit
+Basic and the Secure/HttpOnly/SameSite=Strict session cookie, and requires a matching
+201 payload with active status, actor identity and timestamp before success.
+400/403/404/409 use fixed grant-specific feedback; 401 clears authentication.
+5xx, network loss, unexpected status and malformed success warn that access may
+already have been granted. There is no automatic retry or invented membership
+list. An authorized manager must check uncertain outcomes through an appropriate
+operational process before another submission.
+
+Snapshot, request generation and unmount guards reject late headers, bodies,
+errors and successes after sign-out, account switching or navigation. A fresh
+login to the same identity also creates a different context. No credentials,
+tokens, membership records or sensitive case data are persisted. Sign-out cannot
+undo an already accepted grant. Frontend grant management does not add user search,
+membership listing, revocation, editing, evidence or custody features.
+
+Verified on Windows/Chrome, 2026-11-14: typecheck, lint, production build, all
+45 Node tests and all 60 desktop/mobile browser tests passed with zero failures
+or skips. All 83 Python CI regressions and the actual frontend report gate passed.
+npm audit found zero vulnerabilities; `git diff --check` passed. Node/browser
+identities are required exactly once by the updated gate, including every new
+membership identity; regression fixtures reject missing/skipped membership tests.
+The browser suite also checks the dedicated membership route and sends real
+requests rejecting unsupported membership methods and path variants at the proxy.
+
+The separate real HTTPS/unmodified Spring Boot/disposable PostgreSQL acceptance
+passed on the resumed run. It confirmed the exact grant request and six-field 201,
+duplicate 409, real CSRF failures, invalid targets/roles, ADMIN/nonmember/analyst/
+nonmanager denials, and new-member case access limited to the granted case.
+Database inspection confirmed exactly two assigned events, four policy-denial
+events and three active memberships including the initial manager, with the
+expected actor and targets. Real cookie-bearing grant 401 redirected to login;
+the upstream Basic challenge remained intact and the native-auth monitor observed
+zero events. Secure/HttpOnly/Strict cookies, renewal and account isolation passed.
+Mocked Node/browser membership races test late POST headers/bodies, unmount,
+sign-out/account switching and ambiguous outcomes; the live delayed-response
+isolation test remains a real case read. This distinction is intentional.
+
+Recovery preserved the interrupted implementation and its tests. The six previous
+test PIDs were absent and both ports were free; no recovery termination was needed.
+The interrupted restricted browser run's CSRF mock-removal failure was corrected
+before resumption. The final host-user run exited normally. The real acceptance
+harness confirmed owned-process cleanup and removal of its own database container.
+Independent final inspection found no old PIDs, repository test/app processes,
+port listeners or harness-labelled containers; exclusive binds to 5173/8080 passed.
+Ignored private synthetic diagnostics may remain under `tmp/`; no pre-existing
+user data or unrelated process/container was modified. Backend source, migrations,
+dependency graph and workflows are unchanged. Existing Java authorization tests
+were inspected; the full Maven suite was not rerun for this frontend milestone.
+
+Changed files for 3B-2:
+
+- Runtime: `frontend/src/cases/GrantMembership.tsx`, `membership.ts`, `Cases.tsx`,
+  `frontend/src/app/routes.ts`, `frontend/src/features/Page.tsx`,
+  `frontend/src/styles.css`, `frontend/config/proxy-policy.ts`.
+- Tests: `frontend/tests/membership.test.ts`, `frontend/tests/proxy.test.ts`,
+  `frontend/tests/browser/membership.spec.ts`, `foundation.spec.ts`,
+  `frontend/tests/integration/authentication.mjs`.
+- Harness/gates: `scripts/demo/frontend_auth.py`, `scripts/ci/frontend_reports.py`,
+  `scripts/ci/test_frontend_reports.py`.
+- Documentation: this guide, `docs/security-model.md`, `docs/demo.md`, and the
+  existing ignored local `PLANS.md`.
+
+Remaining limitations: production HTTPS hosting needs the same reviewed narrow
+challenge handling or a replacement authentication design; the development proxy
+is not production hosting. No roster, directory, edit, reactivation or revocation
+API is introduced. Unknown mutation outcomes need operational verification. Other
+browsers, assistive-technology review and hosted Linux execution remain unverified
+for this milestone. No commit or push.
+
+## Milestone 3B-1 creation behavior (prior milestone)
 
 `POST /api/cases` accepts exactly the form fields `title` and `description`.
 Title is required and nonblank, at most 200 Java UTF-16 code units; description
@@ -225,8 +332,8 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of eighteen named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 29 named
+fail-closed CI check requiring each of thirty named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 45 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
@@ -251,8 +358,8 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/` | Dashboard; informational workflow, no live statistics |
 | `/cases` | Connected read-only case discovery, capped at 100 |
 | `/cases/new` | Connected case creation for INVESTIGATOR identities |
-| `/cases/:caseId` | Connected read-only case details, server-authorized |
-| `/cases/:caseId/membership` | Additive membership grant preview |
+| `/cases/:caseId` | Server-authorized case details and additive membership grant form |
+| `/cases/:caseId/membership` | Connected grant form within authorized case context |
 | `/cases/:caseId/evidence` | Evidence discovery preview |
 | `/cases/:caseId/evidence/upload` | Upload preview; no file input |
 | `/cases/:caseId/evidence/:evidenceId` | Evidence details preview |
@@ -300,14 +407,15 @@ belong in `VITE_*` variables, which would be bundled into browser code.
 
 The development proxy retains the fixed target **http://127.0.0.1:8080**. It allows
 only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
-`/api/cases/{UUID}`, and `/actuator/health`, plus exact `POST /api/cases`. Query variants are rejected because
+`/api/cases/{UUID}`, and `/actuator/health`, plus exact `POST /api/cases` and
+`POST /api/cases/{UUID}/memberships`. Query variants are rejected because
 none of these endpoints exposes a query contract. Evidence routes previously
 allowed by the foundation are now denied.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
-business routes beyond case creation/discovery/details. Membership, evidence,
-custody and all unsupported commands remain denied.
+business routes beyond case creation/discovery/details and membership grants.
+Evidence, custody and all unsupported commands remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -348,7 +456,7 @@ fallback require a separate deployment design; Vite preview is not that deployme
   conflict; POST network/5xx, malformed success and unexpected status responses
   explicitly warn that creation may already have committed.
 - `authentication.request` fetches a current token before each unsafe call and
-  sends it with the session cookie. Case creation uses this path once per submit;
+  sends it with the session cookie. Case creation and membership grants use this path once per submit;
   there is no automatic retry after token failure, denial or ambiguous outcome.
 - The default backend cookie is Secure, HttpOnly, SameSite=Strict with a 15-minute
   idle session timeout. Tokens stay transient in request scope; none are persisted.
@@ -388,7 +496,7 @@ python scripts/demo/frontend_auth.py --java 'C:\Program Files\Eclipse Adoptium\j
 
 Run this as the ordinary host user (the private-directory owner). It uses the
 existing offline provisioning path and disposable tmpfs PostgreSQL fixture with
-generated ADMIN/INVESTIGATOR identities. Passwords pass to the browser subprocess
+generated ADMIN, manager and nonmanager INVESTIGATOR, and ANALYST identities. Passwords pass to the browser subprocess
 through a private pipe, never argv or files. It starts the unmodified backend with
 Secure cookies enabled and the real HTTPS Vite proxy. One synthetic case is seeded
 through the supported case-creation API before the browser starts. The fixture
@@ -398,7 +506,16 @@ CSRF enforcement are unchanged. The browser creates a second synthetic case
 through the form and confirms its 201/Location, exact fields, discovery and details.
 It checks missing/invalid CSRF, required/invalid fields and ADMIN creation denial
 against the real backend, acquiring a fresh token before each protected attempt.
-There is no membership, evidence or custody workflow. The isolated browser has no persistent profile, traces, screenshots
+The browser grants ANALYST membership through the form, checks the exact 201 DTO
+and duplicate 409, and grants INVESTIGATOR responsibility through the same real
+endpoint. New members can read only their assigned case; neither an ANALYST nor
+an INVESTIGATOR without MANAGER responsibility can grant access. ADMIN and a
+nonmember investigator are denied. Missing/invalid CSRF, malformed fields,
+nonexistent targets and incompatible roles are rejected. Operator-only read SQL
+checks exact `MEMBERSHIP_ASSIGNED`/`MEMBERSHIP_DENIED` counts and the active rows,
+including no service grant/denial audit from validation, CSRF, authentication or
+duplicate failures. There is no evidence or custody workflow.
+The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.
 
@@ -417,7 +534,7 @@ exercise delayed bodies and late failures even when mocked cancellation is ignor
 
 An operator-only SQL update inside the owned disposable container deactivates the
 fixture investigator before a business GET and, separately, after fresh-CSRF
-bootstrap but before the actual creation POST. The browser must receive an actual 401, clear the application context and display
+bootstrap but before the actual creation or membership POST. The browser must receive an actual 401, clear the application context and display
 login. Read responses retain `WWW-Authenticate: Basic realm="Realm"`. The UI edge
 removes the challenge only on the cookie-bearing POST/CSRF calls; a separate
 owned-loopback request verifies that the disabled account still receives the

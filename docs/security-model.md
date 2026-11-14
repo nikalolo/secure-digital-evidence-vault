@@ -63,10 +63,19 @@ credentials, clear browser-managed Basic authentication caches or undo accepted
 operations. Case creation uses a fresh CSRF token and session cookie for each POST, alongside
 explicit Basic credentials. Only a validated 201 permits navigation. Ambiguous
 POST outcomes are never retried automatically; sign-out cannot undo accepted
-operations. Membership, evidence and custody frontend workflows remain deferred. To prevent
+operations. Case membership grants use the same fresh-CSRF/private Basic client,
+require explicit submission and a validated matching 201, and reject stale results
+after sign-out/account switching. Their grantor must be an active INVESTIGATOR
+with active MANAGER membership in that case; ADMIN has no bypass. Existing records
+cannot be updated or reactivated by this grant operation. Uncertain grant outcomes
+warn that access may already exist and are never retried automatically. The frontend
+does not expose a roster or user directory. Evidence and custody frontend workflows
+remain deferred. To prevent
 native browser Basic dialogs on cookie-bearing calls, the trusted development
 UI proxy removes WWW-Authenticate only from explicit Basic GET /api/auth/csrf
-and POST /api/cases 401 responses, retaining the denial and backend checks.
+and exact POST /api/cases and POST /api/cases/{UUID}/memberships 401 responses,
+retaining the denial and backend checks. Other paths/methods/statuses and
+case/identity read challenges retain their existing behavior.
 Production hosting needs equivalent narrow handling or a reviewed replacement
 authentication design; this development proxy is not production hosting.
 

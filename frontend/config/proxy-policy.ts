@@ -1,9 +1,11 @@
-// Exact authentication/case reads and the sole authorized creation command.
+// Exact authentication/case reads and supported case commands.
 const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 const supported = new RegExp(`^/api/(?:auth/(?:me|csrf)|cases(?:/${uuid})?)$`)
+const membership = new RegExp(`^/api/cases/${uuid}/memberships$`)
+const isMembership = (url: string | undefined) => Boolean(url && !/\s/.test(url) && membership.test(url))
 
 export function isAllowedBackendRequest(method: string | undefined, rawUrl: string | undefined): boolean {
-  if (method === 'POST') return rawUrl === '/api/cases'
+  if (method === 'POST') return rawUrl === '/api/cases' || isMembership(rawUrl)
   if (method !== 'GET' || !rawUrl || /\s/.test(rawUrl)) return false
   return rawUrl === '/actuator/health' || supported.test(rawUrl)
 }
@@ -14,5 +16,5 @@ export function isAllowedBackendRequest(method: string | undefined, rawUrl: stri
 export function suppressNativeChallenge(method: string | undefined, rawUrl: string | undefined,
   authorization: string | undefined, status: number | undefined): boolean {
   return status === 401 && Boolean(authorization?.startsWith('Basic ')) &&
-    (method === 'GET' && rawUrl === '/api/auth/csrf' || method === 'POST' && rawUrl === '/api/cases')
+    (method === 'GET' && rawUrl === '/api/auth/csrf' || method === 'POST' && (rawUrl === '/api/cases' || isMembership(rawUrl)))
 }

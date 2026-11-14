@@ -70,6 +70,11 @@ NODE_TITLES = {
 }
 
 
+NODE_TITLES["membership.test.ts"] = ('membership sends exact fields once with fresh CSRF private Basic and session cookie', 'membership validates exact UUID and responsibility before sending', 'membership maps 400 401 403 404 and 409 without exposing server bodies or retrying', 'membership treats server network unexpected status and malformed success as uncertain without retry', 'membership CSRF refresh rejection never sends a POST', 'membership sign-out aborts pending POST and rejects late headers and bodies', 'membership account switching rejects stale successes errors bodies and CSRF before POST')
+NODE_TITLES["proxy.test.ts"] += ('membership proxy permits only the exact UUID POST and keeps all other methods denied',)
+MEMBERSHIP_TITLES = ('membership keyboard success confirms exact grant with fresh CSRF and mobile accessibility', 'membership invalid UUID and missing responsibility focus accessible errors without POST', 'membership pending CSRF and POST prevent double submission and discard unmounted results', 'membership safely handles validation permission CSRF duplicate missing server network and uncertain results', 'membership failed CSRF bootstrap blocks POST and noninvestigators have no grant form', 'membership sign-out and account switch reject stale POST successes and unauthorized errors')
+
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -127,7 +132,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 48, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 60, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -156,6 +161,14 @@ def valid_report():
         spec.update(title=title, file='create-case.spec.ts')
         creation['specs'].append(spec)
     report['suites'].append(creation)
+    membership = copy.deepcopy(report['suites'][-1])
+    membership.update(title='membership.spec.ts', file='membership.spec.ts')
+    membership['specs'] = []
+    for title in MEMBERSHIP_TITLES:
+        spec = copy.deepcopy(report['suites'][-1]['specs'][0])
+        spec.update(title=title, file='membership.spec.ts')
+        membership['specs'].append(spec)
+    report['suites'].append(membership)
     return report
 
 
@@ -181,12 +194,24 @@ class FrontendReportsTests(unittest.TestCase):
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
 
+    def test_every_membership_identity_is_required_and_cannot_be_skipped(self):
+        for index in range(len(MEMBERSHIP_TITLES)):
+            for project in range(2):
+                for missing in (True, False):
+                    self.report = valid_report()
+                    spec = self.report['suites'][-1]['specs'][index]
+                    if missing:
+                        del spec['tests'][project]
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
     def test_every_creation_browser_identity_is_required_and_cannot_be_skipped(self):
         for index in range(len(CREATION_TITLES)):
             for project in range(2):
                 for missing in (True, False):
                     self.report = valid_report()
-                    spec = self.report['suites'][-1]['specs'][index]
+                    spec = self.report['suites'][-2]['specs'][index]
                     if missing:
                         del spec['tests'][project]
                     else:

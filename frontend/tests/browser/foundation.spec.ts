@@ -134,6 +134,13 @@ test('skip link reaches main content and proxy rejects mutations and unsupported
   }
   // The dev boundary must reject this before it can reach the backend.
   expect((await request.post('/api/cases/', { data: {} })).status()).toBe(404)
+  const membership = `${casePath.replace('/cases', '/api/cases')}/memberships`
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']) {
+    expect((await request.fetch(membership, { method })).status()).toBe(404)
+  }
+  for (const path of [membership + '/', membership + '?extra=1', membership + '/extra', '/api/cases/invalid/memberships']) {
+    expect((await request.post(path, { data: {} })).status()).toBe(404)
+  }
   const deniedHost = await request.get('/', { headers: { Host: 'untrusted.invalid' } })
   expect(deniedHost.status()).toBe(403)
   const crossOrigin = await request.get('/', { headers: { Origin: 'https://untrusted.invalid' } })

@@ -14,7 +14,7 @@ test('native Basic challenge suppression is limited to explicit Basic cookie-bea
         for (const status of [200, 201, 400, 401, 403, 404, 409, 500, undefined]) {
           assert.equal(suppressNativeChallenge(method, path, authorization, status),
             status === 401 && authorization === 'Basic synthetic-placeholder' &&
-            (method === 'GET' && path === '/api/auth/csrf' || method === 'POST' && path === '/api/cases'))
+            (method === 'GET' && path === '/api/auth/csrf' || method === 'POST' && (path === '/api/cases' || path === `/api/cases/${c}/memberships`)))
         }
       }
     }
@@ -67,7 +67,8 @@ test('only supported read routes pass the foundation proxy policy', () => {
 test('unsupported, malformed, and external targets are denied', () => {
   for (const path of ['/api', '/api/admin', '/api/cases/not-a-uuid', '/api/cases/../auth/me',
     '/api/%61uth/me', '/api/auth/me/extra',
-    `/api/cases/${c}/memberships`, `/api/cases/${c}/evidence/${e}/verify`,
+    `/api/cases/${c}/memberships/`, `/api/cases/${c}/memberships?x=1`, `/api/cases/${c}/memberships\n`,
+    `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify`,
     `/api/cases/${c}/evidence`, `/api/cases/${c}/evidence/${e}`,
     `/api/cases/${c}/evidence/${e}/download`, `/api/cases/${c}/evidence/${e}/custody`,
     '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
@@ -79,3 +80,15 @@ test('unsupported, malformed, and external targets are denied', () => {
   }
   assert.equal(isAllowedBackendRequest(undefined, '/api/cases'), false)
 })
+
+ test('membership proxy permits only the exact UUID POST and keeps all other methods denied', () => {
+   for (const id of [c, c.toUpperCase()]) {
+     const path = `/api/cases/${id}/memberships`
+     assert.equal(isAllowedBackendRequest('POST', path), true)
+     for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE', 'post', undefined]) assert.equal(isAllowedBackendRequest(method, path), false)
+   }
+   for (const path of ['/api/cases/invalid/memberships', '/api/cases/memberships', `/api/cases/${c}/%6demberships`, `/api/cases/${c}/memberships#x`]) {
+     assert.equal(isAllowedBackendRequest('POST', path), false)
+     assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', 401), false)
+   }
+ })
