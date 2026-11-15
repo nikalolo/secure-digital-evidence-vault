@@ -18,7 +18,7 @@ The AUDITOR identity is provisioned offline and receives a real case grant throu
 the existing membership API. Stage 4B extends this harness with a small synthetic raw upload, a deliberately
 lost response followed by explicit same-key replay, payload conflict, size/CSRF/role
 denials, unchanged upstream Basic challenge, and private ciphertext/hash/audit
-checks. It never invokes byte download, verification or custody workflow endpoints.
+checks. Stage 4C adds fresh synthetic acquisition and real investigator/analyst browser downloads, role/case/inactive denials, exact plaintext and unchanged ciphertext/acquisition/custody checks, read auditing and deliberately interrupted delivery. It invokes no verification or custody workflow endpoint. See [download details](frontend-download.md).
 The lifecycle harness below remains a separate HTTP-only demonstration.
 
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.

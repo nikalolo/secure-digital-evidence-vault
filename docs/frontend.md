@@ -1,4 +1,7 @@
-# Frontend authentication, cases and evidence metadata
+# Frontend secure evidence workflows
+
+Stage 4C connects explicit evidence download on details. See [download design, contract and limitations](frontend-download.md). Stage 4B and earlier results below are historical records; download is now the sole additional byte endpoint exposed by the UI edge.
+
 
 Stage 4B adds evidence upload alongside case-scoped metadata listing/details and the
 completed case and membership workflows. Authentication retains the private

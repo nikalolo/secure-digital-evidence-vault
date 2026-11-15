@@ -83,6 +83,10 @@ UPLOAD_TITLES = ('upload keyboard success sends raw synthetic bytes and shows on
 NODE_TITLES["upload.test.ts"] = ('upload raw body exact headers fresh CSRF and manual replay preserve one key and validated 201', 'upload validates byte boundaries filenames identifiers and role without reading file bytes', 'upload rejects unexpected successful statuses and malformed or mismatched receipts', 'upload denials conflicts size and ambiguous failures never retry or expose diagnostics', 'upload failed CSRF bootstrap sends no evidence body', 'upload logout and account switching reject pending headers bodies and old unauthorized responses', 'upload attempt cannot cross authentication snapshots even for the same username')
 NODE_TITLES["proxy.test.ts"] += ('upload proxy allows only exact UUID POST and narrowly suppresses its Basic 401',)
 
+DOWNLOAD_TITLES = ('download keyboard browser handoff preserves bytes headers accessibility and cleans URLs', 'download pending duplicate clicks and scope changes never hand off stale bytes', 'download failures malformed responses and timeout never fabricate browser handoff', 'download handoff failure cleans URL and role restrictions preserve proxy boundaries')
+NODE_TITLES["download.test.ts"] = ('download exact authenticated GET omits cookies CSRF body redirects and preserves binary bytes', 'download filenames match backend projection and reject injection with portable fallback', 'download rejects statuses malformed headers truncation overflow and unsafe targets without retry', 'download size ceiling accepts 16 MiB and cancels a stream before excess buffering', 'download pending bodies cancel on timeout caller abort logout and account switch', 'download stale headers cannot clear another account and network errors stay bounded', 'download concurrent requests have independent abort and body state')
+NODE_TITLES["proxy.test.ts"] += ('download proxy permits only canonical UUID GET without suppressing authentication challenges',)
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -140,7 +144,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 88, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 96, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -193,6 +197,14 @@ def valid_report():
         spec.update(title=title, file='upload.spec.ts')
         upload['specs'].append(spec)
     report['suites'].append(upload)
+    download = copy.deepcopy(upload)
+    download.update(title='download.spec.ts', file='download.spec.ts')
+    download['specs'] = []
+    for title in DOWNLOAD_TITLES:
+        spec = copy.deepcopy(upload['specs'][0])
+        spec.update(title=title, file='download.spec.ts')
+        download['specs'].append(spec)
+    report['suites'].append(download)
     return report
 
 
@@ -217,6 +229,29 @@ class FrontendReportsTests(unittest.TestCase):
 
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
+
+    def test_every_download_browser_identity_is_required_and_cannot_be_skipped(self):
+        for index in range(len(DOWNLOAD_TITLES)):
+            for project in range(2):
+                for missing in (True, False):
+                    self.report = valid_report()
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'download.spec.ts')['specs'][index]
+                    if missing:
+                        del spec['tests'][project]
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_download_node_identity_is_required_and_cannot_be_skipped(self):
+        for title in NODE_TITLES['download.test.ts']:
+            for missing in (True, False):
+                root = node_report()
+                case = next(case for case in root if case.attrib['name'] == title)
+                if missing:
+                    root.remove(case)
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.reject_node(root)
 
     def test_every_upload_browser_identity_is_required_and_cannot_be_skipped(self):
         for index in range(len(UPLOAD_TITLES)):

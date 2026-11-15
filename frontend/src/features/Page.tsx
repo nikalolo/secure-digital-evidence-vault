@@ -49,7 +49,7 @@ export function Page({ page }: { page: PageDefinition }) {
 
 function Dashboard() {
   return <>
-    <div className="notice"><span aria-hidden="true">◇</span><p><strong>Cases, evidence metadata and upload are connected.</strong> Open investigation cases for authorized records, membership grants, metadata and evidence ingestion. Download, independent integrity verification and custody workflows remain unavailable here.</p></div>
+    <div className="notice"><span aria-hidden="true">◇</span><p><strong>Cases, evidence metadata and upload are connected.</strong> Open investigation cases for authorized records, membership grants, metadata and evidence ingestion. Evidence download is connected; separate verification and custody workflows remain unavailable here.</p></div>
     <section className="overview-panel" aria-labelledby="overview-title">
       <div className="overview-copy"><span className="eyebrow">Investigation workspace</span><h2 id="overview-title">Evidence in context.<br />Responsibility made clear.</h2><p>Cases provide the context. Acquisition facts preserve the record. Custody history tracks accountable responsibility.</p><Link className="button button-primary" to="/cases">Explore cases <span aria-hidden="true">→</span></Link></div>
       <div className="workflow" aria-label="Planned evidence workflow"><span className="small-label">WORKFLOW STRUCTURE</span>

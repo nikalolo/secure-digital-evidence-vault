@@ -6,6 +6,16 @@ import { isAllowedLocalRequest } from '../config/local-boundary.ts'
 const c = '00000000-0000-0000-0000-000000000001'
 const e = '00000000-0000-0000-0000-000000000002'
 
+test('download proxy permits only canonical UUID GET without suppressing authentication challenges', () => {
+  const path = `/api/cases/${c}/evidence/${e}/download`
+  assert.equal(isAllowedBackendRequest('GET', path), true)
+  assert.equal(suppressNativeChallenge('GET', path, 'Basic synthetic', 401), false)
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'get', undefined]) assert.equal(isAllowedBackendRequest(method, path), false)
+  for (const target of [path + '/', path + '?', path + '?x=1', path + '\n', path.replace('/download', '/%64ownload'), path.replace(c, 'invalid'), path.replace(e, 'invalid'), path.replace('/download', '/verify'), path.replace('/download', '/custody')]) {
+    assert.equal(isAllowedBackendRequest('GET', target), false)
+  }
+})
+
 test('native Basic challenge suppression is limited to explicit Basic cookie-bearing UI denials', () => {
   for (const path of ['/api/auth/csrf', '/api/cases', `/api/cases/${c}`, '/api/auth/me', '/actuator/health',
     '/api/cases/', '/api/cases?x=1', '/api/auth/csrf/', '/api/auth/csrf?x=1', `/api/cases/${c}/memberships`, undefined]) {
@@ -70,7 +80,7 @@ test('unsupported, malformed, and external targets are denied', () => {
     `/api/cases/${c}/memberships/`, `/api/cases/${c}/memberships?x=1`, `/api/cases/${c}/memberships\n`,
     `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify`,
     `/api/cases/${c}/evidence/`, `/api/cases/${c}/evidence/${e}?x=1`,
-    `/api/cases/${c}/evidence/${e}/download`, `/api/cases/${c}/evidence/${e}/custody`,
+    `/api/cases/${c}/evidence/${e}/download?x=1`, `/api/cases/${c}/evidence/${e}/custody`,
     '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
     '/api/auth/me?extra=1', '/api/cases#fragment', '/actuator/health?extra=1',
     '/api/cases\n', `/api/cases/${c}\n`, '/api/auth/me\n', '/api/cases\t',
@@ -92,7 +102,7 @@ test('evidence proxy allows only metadata GETs and bounded canonical pagination 
     }
     for (const suffix of ['/', '?', '?limit=0', '?limit=101', '?limit=050', '?limit=-1', '?cursor=', '?cursor=x=',
       '?cursor=' + 'x'.repeat(201), '?limit=50&limit=50', '?limit=50&cursor=x&extra=1', '?cursor=x&limit=50',
-      '?cursor=x%0a', '?cursor=x\n', '?limit=50#x', `/${e}/download`, `/${e}/verify`, `/${e}/custody`, `/${e}?limit=50`]) {
+      '?cursor=x%0a', '?cursor=x\n', '?limit=50#x', `/${e}/download?x=1`, `/${e}/verify`, `/${e}/custody`, `/${e}?limit=50`]) {
       assert.equal(isAllowedBackendRequest('GET', path + suffix), false, suffix)
     }
   }

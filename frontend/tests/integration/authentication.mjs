@@ -4,6 +4,7 @@ import { chromium, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { cleanup } from './cleanup.mjs'
 import { checkEvidenceDiscovery } from './evidence.mjs'
+import { checkEvidenceDownload } from './download.mjs'
 import { checkEvidenceUpload } from './upload.mjs'
 
 let input = ''
@@ -462,6 +463,10 @@ try {
   await checkEvidenceUpload({ page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
     basic, login, signOut, navigate, setStage: value => { stage = value } })
+  const downloadPaths = await checkEvidenceDownload({ page, context, accounts, container, storage: fixture.storage,
+    caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
+    basic, login, signOut, navigate, setStage: value => { stage = value } })
+  require(nativeChallenges === 0 && !monitorFailed)
   stage = 'local sign-out'
   await signOut()
   require(await page.evaluate(async () => {
@@ -476,7 +481,7 @@ try {
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
-  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path)))
+  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path) || downloadPaths.has(path)))
   await context.close()
 } catch {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)

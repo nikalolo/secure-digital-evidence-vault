@@ -129,6 +129,12 @@ EXPECTED_NODE_TESTS |= frozenset(("upload.test.ts", title) for title in ('upload
 EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'upload proxy allows only exact UUID POST and narrowly suppresses its Basic 401')})
 
 
+DOWNLOAD_TITLES = ('download keyboard browser handoff preserves bytes headers accessibility and cleans URLs', 'download pending duplicate clicks and scope changes never hand off stale bytes', 'download failures malformed responses and timeout never fabricate browser handoff', 'download handoff failure cleans URL and role restrictions preserve proxy boundaries')
+EXPECTED_TESTS |= frozenset(("download.spec.ts", (), title, project) for title in DOWNLOAD_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(("download.test.ts", title) for title in ('download exact authenticated GET omits cookies CSRF body redirects and preserves binary bytes', 'download filenames match backend projection and reject injection with portable fallback', 'download rejects statuses malformed headers truncation overflow and unsafe targets without retry', 'download size ceiling accepts 16 MiB and cancels a stream before excess buffering', 'download pending bodies cancel on timeout caller abort logout and account switch', 'download stale headers cannot clear another account and network errors stay bounded', 'download concurrent requests have independent abort and body state'))
+EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'download proxy permits only canonical UUID GET without suppressing authentication challenges')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())
