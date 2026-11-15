@@ -2,9 +2,10 @@ export const supportedRoles = ['ADMIN', 'INVESTIGATOR', 'ANALYST', 'AUDITOR'] as
 type Role = typeof supportedRoles[number]
 export type Identity = Readonly<{ id: string; username: string; roles: readonly Role[] }>
 type Snapshot = Readonly<{ status: 'anonymous' | 'authenticating' | 'authenticated'; identity: Identity | null }>
-type Failure = 'credentials' | 'forbidden' | 'notFound' | 'unavailable' | 'cancelled' | 'transport' | 'badRequest' | 'conflict' | 'uncertain'
+type Failure = 'credentials' | 'forbidden' | 'notFound' | 'unavailable' | 'cancelled' | 'transport' | 'badRequest' | 'conflict' | 'uncertain' | 'tooLarge'
 
 const messages: Record<Failure, string> = {
+  tooLarge: 'The server rejected the request size.',
   badRequest: 'The server rejected the case fields. Check the title and description.',
   conflict: 'The server reported a conflict. Check your cases before submitting again.',
   uncertain: 'Creation could not be confirmed. The case may already have been created. Check your cases before submitting again.',
@@ -94,6 +95,7 @@ export class AuthenticationClient {
       if (response.status === 404) throw new AuthenticationError('notFound')
       if (response.status === 400) throw new AuthenticationError('badRequest')
       if (response.status === 409) throw new AuthenticationError('conflict')
+      if (response.status === 413) throw new AuthenticationError('tooLarge')
       if (expectedStatus !== undefined && response.status !== expectedStatus) throw new AuthenticationError('uncertain')
       if (!response.ok) throw new AuthenticationError('unavailable')
       const data: unknown = await response.json()

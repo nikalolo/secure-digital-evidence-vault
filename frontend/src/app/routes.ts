@@ -6,7 +6,7 @@ export const pages = [
   { path: '/cases/:caseId', title: 'Case details', section: 'Cases', description: 'Read the investigation record authorized by the server.', kind: 'case' },
   { path: '/cases/:caseId/membership', title: 'Membership grant', section: 'Cases', description: 'Grant case access using a known user UUID and an authorized case manager.', kind: 'membership' },
   { path: '/cases/:caseId/evidence', title: 'Evidence discovery', section: 'Evidence', description: 'Browse published acquisition metadata authorized for this case.', kind: 'evidenceList' },
-  { path: '/cases/:caseId/evidence/upload', title: 'Evidence upload', section: 'Evidence', description: 'Acquire original bytes into an authorized investigation.', note: 'Evidence upload is not connected. No files can be selected, read, or transmitted.', kind: 'upload' },
+  { path: '/cases/:caseId/evidence/upload', title: 'Evidence upload', section: 'Evidence', description: 'Submit original bytes to the backend for an authorized case acquisition.', kind: 'upload' },
   { path: '/cases/:caseId/evidence/:evidenceId', title: 'Evidence details', section: 'Evidence', description: 'Read the immutable public acquisition metadata. READY is a publication state, not an integrity result.', kind: 'evidence' },
   { path: '/cases/:caseId/evidence/:evidenceId/custody', title: 'Chain of custody', section: 'Evidence', description: 'Accountable responsibility and the sequence of custody transitions.', note: 'Custody history and transfer actions are not connected. No history or transfer state is being displayed.', kind: 'custody' },
   { path: '/security', title: 'Security information', section: 'Workspace', description: 'Understand the boundaries of this interface and the vault.', kind: 'security' },

@@ -15,8 +15,10 @@ manager/investigator/analyst/auditor access, ADMIN/cross-case/hidden-state denia
 opaque cursor case binding and metadata audit effects. Protected acquisition,
 security, byte-read and custody snapshots must remain unchanged by metadata GETs.
 The AUDITOR identity is provisioned offline and receives a real case grant through
-the existing membership API. No evidence upload, byte download, verification or
-custody workflow is invoked by this browser harness.
+the existing membership API. Stage 4B extends this harness with a small synthetic raw upload, a deliberately
+lost response followed by explicit same-key replay, payload conflict, size/CSRF/role
+denials, unchanged upstream Basic challenge, and private ciphertext/hash/audit
+checks. It never invokes byte download, verification or custody workflow endpoints.
 The lifecycle harness below remains a separate HTTP-only demonstration.
 
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.

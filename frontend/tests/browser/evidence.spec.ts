@@ -235,6 +235,7 @@ test('evidence concealed cross-case denials and real proxy boundaries keep byte 
   await signIn(page); await go(page)
   await expect(page.getByRole('alert')).toContainText('unavailable or you do not have access')
   for (const path of [apiPath, `${apiPath}/${id}`]) for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) {
+    if (path === apiPath && method === 'POST') continue // Stage 4B's exact upload route.
     expect((await request.fetch(path, { method })).status()).toBe(404)
   }
   for (const path of [`${apiPath}/${id}/download`, `${apiPath}/${id}/verify`, `${apiPath}/${id}/custody`, `${apiPath}?limit=101`, `${apiPath}?limit=50&limit=50`, `${apiPath}?cursor=`, `${apiPath}/${id}?limit=50`]) {

@@ -79,6 +79,10 @@ EVIDENCE_TITLES = ('evidence listing and metadata details support keyboard mobil
 NODE_TITLES["evidence-api.test.ts"] = ('evidence reads use exact public GET contracts private Basic and no session cookies or bytes', 'evidence pagination reuses opaque case-bound cursors and preserves empty and terminal pages', 'evidence invalid identifiers and cursor injection are refused before requests', 'evidence rejects malformed fields unsafe integers private properties and invalid page contracts', 'evidence errors and unexpected statuses expose bounded feedback without retry', 'evidence sign-out aborts pending list detail headers and bodies', 'evidence account switching rejects stale successes unauthorized errors bodies and continuation cursors')
 NODE_TITLES["proxy.test.ts"] += ('evidence proxy allows only metadata GETs and bounded canonical pagination without challenge suppression',)
 
+UPLOAD_TITLES = ('upload keyboard success sends raw synthetic bytes and shows only validated ingestion receipt', 'upload invalid files and identifiers fail locally with keyboard and mobile feedback', 'upload pending CSRF and POST prevent duplicate submission and preserve retry key', 'upload denied conflict size server malformed and unexpected outcomes never fabricate success', 'upload navigation logout and account changes discard late success and denial', 'upload roles CSRF and real proxy boundaries deny unsupported mutations')
+NODE_TITLES["upload.test.ts"] = ('upload raw body exact headers fresh CSRF and manual replay preserve one key and validated 201', 'upload validates byte boundaries filenames identifiers and role without reading file bytes', 'upload rejects unexpected successful statuses and malformed or mismatched receipts', 'upload denials conflicts size and ambiguous failures never retry or expose diagnostics', 'upload failed CSRF bootstrap sends no evidence body', 'upload logout and account switching reject pending headers bodies and old unauthorized responses', 'upload attempt cannot cross authentication snapshots even for the same username')
+NODE_TITLES["proxy.test.ts"] += ('upload proxy allows only exact UUID POST and narrowly suppresses its Basic 401',)
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -136,7 +140,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 76, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 88, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -181,6 +185,14 @@ def valid_report():
         spec.update(title=title, file='evidence.spec.ts')
         evidence['specs'].append(spec)
     report['suites'].append(evidence)
+    upload = copy.deepcopy(evidence)
+    upload.update(title='upload.spec.ts', file='upload.spec.ts')
+    upload['specs'] = []
+    for title in UPLOAD_TITLES:
+        spec = copy.deepcopy(evidence['specs'][0])
+        spec.update(title=title, file='upload.spec.ts')
+        upload['specs'].append(spec)
+    report['suites'].append(upload)
     return report
 
 
@@ -206,12 +218,35 @@ class FrontendReportsTests(unittest.TestCase):
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
 
+    def test_every_upload_browser_identity_is_required_and_cannot_be_skipped(self):
+        for index in range(len(UPLOAD_TITLES)):
+            for project in range(2):
+                for missing in (True, False):
+                    self.report = valid_report()
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'upload.spec.ts')['specs'][index]
+                    if missing:
+                        del spec['tests'][project]
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_upload_node_identity_is_required_and_cannot_be_skipped(self):
+        for title in NODE_TITLES['upload.test.ts']:
+            for missing in (True, False):
+                root = node_report()
+                case = next(case for case in root if case.attrib['name'] == title)
+                if missing:
+                    root.remove(case)
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.reject_node(root)
+
     def test_every_evidence_browser_identity_is_required_and_cannot_be_skipped(self):
         for index in range(len(EVIDENCE_TITLES)):
             for project in range(2):
                 for missing in (True, False):
                     self.report = valid_report()
-                    spec = self.report['suites'][-1]['specs'][index]
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'evidence.spec.ts')['specs'][index]
                     if missing:
                         del spec['tests'][project]
                     else:

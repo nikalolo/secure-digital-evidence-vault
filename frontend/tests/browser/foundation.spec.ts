@@ -63,7 +63,7 @@ test('every route supports direct entry, accessible landmarks, and honest placeh
     await expect(page).toHaveTitle(`${title} | Evidence Vault`)
     await expect(page.getByRole('main')).toHaveCount(1)
     await expect(page.locator('.connection-badge')).toHaveText(path === '/login' ? 'Signed out' : 'Authenticated')
-    await expect(page.locator('input[type="file"]')).toHaveCount(0)
+    await expect(page.locator('input[type="file"]')).toHaveCount(path.endsWith('/evidence/upload') ? 1 : 0)
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()

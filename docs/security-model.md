@@ -76,10 +76,16 @@ case memberships; ADMIN has no bypass. Concealed 404s disclose neither existence
 nor permission details. Filenames remain untrusted display text, and READY means
 publication rather than verified integrity. Browser-managed credentials are omitted
 on metadata reads; no storage paths, crypto internals, bytes or previews are
-rendered. Evidence upload/byte/verification and custody workflows remain deferred. To prevent
+rendered. Stage 4B adds only raw case-scoped upload with exact receipt validation and explicit
+same-file, same-user/case idempotency-key retry. Fresh CSRF/session handling and
+backend-only investigator authorization remain authoritative. Uncertain ingestion
+can finish after client cancellation; no automatic retry or browser persistence
+is used. Upload acknowledgement is not independent verification. Download,
+verification UI and custody workflows remain deferred. To prevent
 native browser Basic dialogs on cookie-bearing calls, the trusted development
 UI proxy removes WWW-Authenticate only from explicit Basic GET /api/auth/csrf
-and exact POST /api/cases and POST /api/cases/{UUID}/memberships 401 responses,
+and exact POST /api/cases, POST /api/cases/{UUID}/memberships and
+POST /api/cases/{UUID}/evidence 401 responses,
 retaining the denial and backend checks. Other paths/methods/statuses and
 case/identity read challenges retain their existing behavior.
 Production hosting needs equivalent narrow handling or a reviewed replacement

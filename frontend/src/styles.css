@@ -109,6 +109,7 @@ main { width: 100%; max-width: 1450px; margin: 0 auto; padding: 30px 42px 60px; 
 .case-details dt { font-size: 12px; color: var(--muted); margin-top: 20px; }
 .case-details dd { margin: 6px 0 0; font-size: 14px; }
 .case-description { white-space: pre-wrap; }
+.case-form { overflow-wrap: anywhere; }
 .evidence-list, .evidence-details { min-width: 0; overflow-wrap: anywhere; }
 .evidence-list h2, .evidence-details h2 { white-space: pre-wrap; }
 @media (max-width: 1150px) { .overview-panel { grid-template-columns: 1fr; } .workflow { border-left: 0; border-top: 1px solid var(--border); } .area-grid { grid-template-columns: 1fr; } .area-card p { margin-bottom: 12px; } .card-icon { margin-bottom: 12px; } }

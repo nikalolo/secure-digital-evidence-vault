@@ -123,6 +123,12 @@ EXPECTED_NODE_TESTS |= frozenset(("evidence-api.test.ts", title) for title in ('
 EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'evidence proxy allows only metadata GETs and bounded canonical pagination without challenge suppression')})
 
 
+UPLOAD_TITLES = ('upload keyboard success sends raw synthetic bytes and shows only validated ingestion receipt', 'upload invalid files and identifiers fail locally with keyboard and mobile feedback', 'upload pending CSRF and POST prevent duplicate submission and preserve retry key', 'upload denied conflict size server malformed and unexpected outcomes never fabricate success', 'upload navigation logout and account changes discard late success and denial', 'upload roles CSRF and real proxy boundaries deny unsupported mutations')
+EXPECTED_TESTS |= frozenset(("upload.spec.ts", (), title, project) for title in UPLOAD_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(("upload.test.ts", title) for title in ('upload raw body exact headers fresh CSRF and manual replay preserve one key and validated 201', 'upload validates byte boundaries filenames identifiers and role without reading file bytes', 'upload rejects unexpected successful statuses and malformed or mismatched receipts', 'upload denials conflicts size and ambiguous failures never retry or expose diagnostics', 'upload failed CSRF bootstrap sends no evidence body', 'upload logout and account switching reject pending headers bodies and old unauthorized responses', 'upload attempt cannot cross authentication snapshots even for the same username'))
+EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'upload proxy allows only exact UUID POST and narrowly suppresses its Basic 401')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())
