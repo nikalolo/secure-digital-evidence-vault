@@ -135,6 +135,13 @@ EXPECTED_NODE_TESTS |= frozenset(("download.test.ts", title) for title in ('down
 EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'download proxy permits only canonical UUID GET without suppressing authentication challenges')})
 
 
+VERIFICATION_TITLES = ('verification keyboard all outcomes refresh CSRF use empty authenticated POST and accessible observations', 'verification malformed schema headers statuses and network failure never claim confirmed integrity or retry', 'verification cancelled or failed CSRF never posts and duplicate clicks remain single operations', 'verification late headers and 401 cannot affect new routes logout or distinct account UUIDs', 'verification body cancellation timeout and independent download never expose stale observations', 'verification role gates and real proxy deny GET query slash and unsupported methods')
+EXPECTED_TESTS |= frozenset(("verify.spec.ts", (), title, project) for title in VERIFICATION_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(("verify.test.ts", title) for title in ('verification exact empty POST uses explicit Basic fresh session CSRF and all five outcomes', 'verification strict schema headers statuses and byte bounds fail without diagnostics or retry', 'verification failed invalid and cancelled CSRF never dispatches POST', 'verification stale headers and 401 cannot clear distinct accounts or a new route', 'verification bounded JSON consumption cancels through EOF timeout logout and account changes', 'verification network loss overflow and independent concurrent operations never retry', 'verification invalid identifiers and ineligible roles do not dispatch any operation'))
+EXPECTED_NODE_TESTS |= frozenset({("verify.test.ts", 'verification header timeouts and CSRF network failure stop without automatic retry' )})
+EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())

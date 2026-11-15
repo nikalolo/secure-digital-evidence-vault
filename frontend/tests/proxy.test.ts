@@ -78,7 +78,7 @@ test('unsupported, malformed, and external targets are denied', () => {
   for (const path of ['/api', '/api/admin', '/api/cases/not-a-uuid', '/api/cases/../auth/me',
     '/api/%61uth/me', '/api/auth/me/extra',
     `/api/cases/${c}/memberships/`, `/api/cases/${c}/memberships?x=1`, `/api/cases/${c}/memberships\n`,
-    `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify`,
+    `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify/`,
     `/api/cases/${c}/evidence/`, `/api/cases/${c}/evidence/${e}?x=1`,
     `/api/cases/${c}/evidence/${e}/download?x=1`, `/api/cases/${c}/evidence/${e}/custody`,
     '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
@@ -115,7 +115,7 @@ test('upload proxy allows only exact UUID POST and narrowly suppresses its Basic
     assert.equal(isAllowedBackendRequest('POST', path), true)
     assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', 401), true)
     for (const status of [201, 403, 404, 409, 413, 503]) assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', status), false)
-    for (const suffix of ['/', '?limit=50', '?x=1', '\n', `/${e}`, `/${e}/verify`, `/${e}/download`, `/${e}/custody`]) {
+    for (const suffix of ['/', '?limit=50', '?x=1', '\n', `/${e}`, `/${e}/verify/`, `/${e}/download`, `/${e}/custody`]) {
       assert.equal(isAllowedBackendRequest('POST', path + suffix), false)
       assert.equal(suppressNativeChallenge('POST', path + suffix, 'Basic synthetic', 401), false)
     }
@@ -134,3 +134,23 @@ test('upload proxy allows only exact UUID POST and narrowly suppresses its Basic
      assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', 401), false)
    }
  })
+
+
+test('verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression', () => {
+  for (const id of [c, c.toUpperCase()]) {
+    const path = `/api/cases/${id}/evidence/${e}/verify`
+    assert.equal(isAllowedBackendRequest('POST', path), true)
+    assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', 401), true)
+    for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE', 'post', undefined]) {
+      assert.equal(isAllowedBackendRequest(method, path), false)
+      assert.equal(suppressNativeChallenge(method, path, 'Basic synthetic', 401), false)
+    }
+    for (const suffix of ['/', '?', '?x=1', '#x', '\n', '/extra']) {
+      assert.equal(isAllowedBackendRequest('POST', path + suffix), false)
+      assert.equal(suppressNativeChallenge('POST', path + suffix, 'Basic synthetic', 401), false)
+    }
+    for (const target of [path.replace('/verify', '/%76erify'), path.replace(e, 'invalid'), path.replace(id, 'invalid')]) assert.equal(isAllowedBackendRequest('POST', target), false)
+    for (const status of [200, 400, 403, 404, 409, 503]) assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', status), false)
+    for (const auth of [undefined, '', 'Bearer synthetic']) assert.equal(suppressNativeChallenge('POST', path, auth, 401), false)
+  }
+})

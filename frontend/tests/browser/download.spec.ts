@@ -40,7 +40,7 @@ test('download keyboard browser handoff preserves bytes headers accessibility an
   const download = await downloaded; expect(download.suggestedFilename()).toBe('synthetic.bin')
   const stream = await download.createReadStream(); const chunks = []; for await (const chunk of stream!) chunks.push(chunk)
   expect(Buffer.concat(chunks)).toEqual(bytes)
-  await expect(page.getByRole('status')).toContainText('saving is not confirmed')
+  await expect(page.getByRole('region', { name: 'Evidence download', exact: true }).getByRole('status')).toContainText('saving is not confirmed')
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { downloadUrls: Set<string> }).downloadUrls.size)).toBe(0)
   expect(requests).toBe(1); expect(csrf).toBe(0); await accessible(page)
   await page.clock.install()

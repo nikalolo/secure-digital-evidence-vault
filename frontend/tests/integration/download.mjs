@@ -33,7 +33,7 @@ export async function checkEvidenceDownload({ page, context, accounts, container
     const download = await downloaded; require(download.suggestedFilename() === name)
     const stream = await download.createReadStream(); const chunks = []; for await (const chunk of stream) chunks.push(chunk)
     require(Buffer.concat(chunks).equals(bytes)); await download.delete()
-    await expect(page.getByRole('status')).toContainText('saving is not confirmed')
+    await expect(page.getByRole('region', { name: 'Evidence download', exact: true }).getByRole('status')).toContainText('saving is not confirmed')
   }
   await expect.poll(counts).toBe('2|2|2|2')
   setStage('evidence download denials')

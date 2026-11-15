@@ -87,6 +87,12 @@ DOWNLOAD_TITLES = ('download keyboard browser handoff preserves bytes headers ac
 NODE_TITLES["download.test.ts"] = ('download exact authenticated GET omits cookies CSRF body redirects and preserves binary bytes', 'download filenames match backend projection and reject injection with portable fallback', 'download rejects statuses malformed headers truncation overflow and unsafe targets without retry', 'download size ceiling accepts 16 MiB and cancels a stream before excess buffering', 'download pending bodies cancel on timeout caller abort logout and account switch', 'download stale headers cannot clear another account and network errors stay bounded', 'download concurrent requests have independent abort and body state')
 NODE_TITLES["proxy.test.ts"] += ('download proxy permits only canonical UUID GET without suppressing authentication challenges',)
 
+VERIFICATION_TITLES = ('verification keyboard all outcomes refresh CSRF use empty authenticated POST and accessible observations', 'verification malformed schema headers statuses and network failure never claim confirmed integrity or retry', 'verification cancelled or failed CSRF never posts and duplicate clicks remain single operations', 'verification late headers and 401 cannot affect new routes logout or distinct account UUIDs', 'verification body cancellation timeout and independent download never expose stale observations', 'verification role gates and real proxy deny GET query slash and unsupported methods')
+NODE_TITLES["verify.test.ts"] = ('verification exact empty POST uses explicit Basic fresh session CSRF and all five outcomes', 'verification strict schema headers statuses and byte bounds fail without diagnostics or retry', 'verification failed invalid and cancelled CSRF never dispatches POST', 'verification stale headers and 401 cannot clear distinct accounts or a new route', 'verification bounded JSON consumption cancels through EOF timeout logout and account changes', 'verification network loss overflow and independent concurrent operations never retry', 'verification invalid identifiers and ineligible roles do not dispatch any operation')
+NODE_TITLES["verify.test.ts"] += ('verification header timeouts and CSRF network failure stop without automatic retry',)
+NODE_TITLES["proxy.test.ts"] += ('verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression',)
+
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -144,7 +150,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 96, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 108, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -205,6 +211,14 @@ def valid_report():
         spec.update(title=title, file='download.spec.ts')
         download['specs'].append(spec)
     report['suites'].append(download)
+    verification = copy.deepcopy(download)
+    verification.update(title='verify.spec.ts', file='verify.spec.ts')
+    verification['specs'] = []
+    for title in VERIFICATION_TITLES:
+        spec = copy.deepcopy(download['specs'][0])
+        spec.update(title=title, file='verify.spec.ts')
+        verification['specs'].append(spec)
+    report['suites'].append(verification)
     return report
 
 
@@ -229,6 +243,33 @@ class FrontendReportsTests(unittest.TestCase):
 
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
+
+    def test_every_verification_browser_identity_rejects_missing_duplicate_and_skipped(self):
+        for index in range(len(VERIFICATION_TITLES)):
+            for project in range(2):
+                for variant in ('missing', 'duplicate', 'skipped'):
+                    self.report = valid_report()
+                    spec = next(suite for suite in self.report['suites'] if suite['file'] == 'verify.spec.ts')['specs'][index]
+                    if variant == 'missing':
+                        del spec['tests'][project]
+                    elif variant == 'duplicate':
+                        spec['tests'].append(copy.deepcopy(spec['tests'][project]))
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_verification_node_identity_rejects_missing_duplicate_and_skipped(self):
+        for title in (*NODE_TITLES['verify.test.ts'], 'verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression'):
+            for variant in ('missing', 'duplicate', 'skipped'):
+                root = node_report()
+                case = next(case for case in root if case.attrib['name'] == title)
+                if variant == 'missing':
+                    root.remove(case)
+                elif variant == 'duplicate':
+                    root.append(copy.deepcopy(case))
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.reject_node(root)
 
     def test_every_download_browser_identity_is_required_and_cannot_be_skipped(self):
         for index in range(len(DOWNLOAD_TITLES)):

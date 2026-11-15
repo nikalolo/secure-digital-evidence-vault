@@ -257,3 +257,7 @@ Cleanup follow-up on 2026-11-11 passed all 29 code-only Python regressions
 (including 10 cleanup tests), the complete Windows real-HTTP lifecycle, and
 Gitleaks history/worktree checks. The demo exited zero after confirming container
 absence. Java Maven verification was not repeated for this Python-only cleanup fix.
+
+## Stage 4D verification acceptance
+
+Run `python scripts/demo/frontend_auth.py --build-backend --java "<absolute JDK 21 java executable>"` after normal verification. The opt-in harness rebuilds clean committed backend inputs, records revision/digest provenance in its private runtime directory, and exercises all five integrity outcomes with fresh synthetic uploads. Existing process/container ownership checks govern cleanup. See [workflow and limitations](frontend-verification.md). The fault fixtures apply only to this disposable environment.

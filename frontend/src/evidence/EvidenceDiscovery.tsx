@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DownloadEvidence } from './DownloadEvidence'
+import { VerifyEvidence } from './VerifyEvidence'
 import { Link } from 'react-router'
 import { authentication } from '../auth/client'
 import { isCaseId } from '../cases/api'
@@ -46,7 +47,7 @@ export function EvidenceDiscovery({ caseId, evidenceId }: { caseId?: string; evi
     {current === null ? <LoadingState title="Loading evidence metadata">Checking current case access.</LoadingState> : current.status === 'error' ? <>
       <ErrorState title="Unable to load evidence metadata">{current.message}</ErrorState>
       <button className="button" onClick={() => { setResult(null); setAttempt(value => value + 1) }}>Try again</button>
-    </> : detail ? <><MetadataDetails item={detail} /><DownloadEvidence key={`${caseId}/${detail.id}`} caseId={caseId} item={detail} /></> : page ? <>
+    </> : detail ? <><MetadataDetails item={detail} /><DownloadEvidence key={`${caseId}/${detail.id}`} caseId={caseId} item={detail} /><VerifyEvidence key={`verify/${caseId}/${detail.id}`} caseId={caseId} evidenceId={detail.id} /></> : page ? <>
       <p role="status">Page {currentPosition.previous.length + 1} loaded. {page.items.length} evidence records on this page.</p>
       <p className="muted">Up to {EVIDENCE_PAGE_SIZE} records per page, ordered by acquisition time then evidence ID. Pages are live views; no total count or complete-export guarantee is available.</p>
       {page.items.length === 0 ? <EmptyState title="No published evidence">No READY evidence was returned for this case and page position.</EmptyState> :
@@ -78,7 +79,7 @@ function MetadataDetails({ item }: { item: EvidenceMetadata }) {
       <dt>Submitted by ID</dt><dd>{item.submittedBy}</dd>
       <dt>Acquired size</dt><dd>{item.byteCount.toLocaleString('en-US')} bytes</dd>
       <dt>Acquisition SHA-256</dt><dd><code>{item.sha256}</code></dd>
-      <dt>Publication status</dt><dd>READY — publication only; no integrity verification result is available here.</dd>
+      <dt>Publication status</dt><dd>READY — publication only. A separate integrity observation does not change acquisition metadata.</dd>
     </dl>
   </section>
 }
