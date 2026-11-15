@@ -126,3 +126,7 @@ Back up keys separately with controlled recovery access. Loss of necessary keys 
 - Monitor missing objects, verification failures, stale ingestion attempts, failed logins, and audit failures. Use controlled UTC clocks, but rely on sequences/transactions for ordering.
 - Use dependency and secret scanning, early CI, and security regression tests. Do not weaken controls to make tests pass.
 - Retention, deletion, legal hold, independent checkpoint storage, and disaster recovery objectives require explicit policy. No deletion workflow is in Phase 1.
+
+## Stage 4D frontend verification boundary
+
+The [verification control](frontend-verification.md) obtains fresh authenticated CSRF for every explicit empty POST. The unchanged backend retains authorization, AES-GCM/SHA-256 checks, final membership rechecking and required auditing. A positive observation is time-specific and does not establish provenance or continuing integrity. Unknown, malformed, stale, cancelled and ambiguous responses produce no confirmed observation; explicit retries create new audited operations.

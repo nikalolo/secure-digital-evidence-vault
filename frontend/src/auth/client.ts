@@ -2,6 +2,7 @@ export const supportedRoles = ['ADMIN', 'INVESTIGATOR', 'ANALYST', 'AUDITOR'] as
 type Role = typeof supportedRoles[number]
 export type Identity = Readonly<{ id: string; username: string; roles: readonly Role[] }>
 type Snapshot = Readonly<{ status: 'anonymous' | 'authenticating' | 'authenticated'; identity: Identity | null }>
+type RequestContext = { signal?: AbortSignal; isCurrent?: () => boolean; maxResponseBytes?: number; strictJson?: boolean }
 type Failure = 'credentials' | 'forbidden' | 'notFound' | 'unavailable' | 'cancelled' | 'transport' | 'badRequest' | 'conflict' | 'uncertain' | 'tooLarge'
 
 const messages: Record<Failure, string> = {
@@ -72,12 +73,22 @@ export class AuthenticationClient {
     if (generation !== this.#generation || !this.#authorization) throw new AuthenticationError('cancelled')
   }
 
-  async #json(path: string, generation: number, options: RequestInit = {}, expectedStatus?: number): Promise<unknown> {
+  async #json(path: string, generation: number, options: RequestInit = {}, expectedStatus?: number, context: RequestContext = {}): Promise<unknown> {
     this.#current(generation)
     const controller = new AbortController()
+    const abort = () => controller.abort()
+    const check = () => {
+      this.#current(generation)
+      if (controller.signal.aborted || context.isCurrent?.() === false) throw new AuthenticationError('cancelled')
+    }
+    context.signal?.addEventListener('abort', abort, { once: true })
+    if (context.signal?.aborted) abort()
     this.#requests.add(controller)
-    const timeout = setTimeout(() => controller.abort(), 20_000)
+    const timeout = setTimeout(abort, 20_000)
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    controller.signal.addEventListener('abort', () => { if (reader) void reader.cancel().catch(() => {}) }, { once: true })
     try {
+      check()
       const headers = new Headers(options.headers)
       headers.set('Authorization', this.#authorization!)
       headers.set('Accept', 'application/json')
@@ -89,7 +100,7 @@ export class AuthenticationClient {
         // The trusted UI edge suppresses native challenges on their 401s only.
         mode: 'same-origin', credentials: needsSession ? 'same-origin' : 'omit',
         cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
-      this.#current(generation)
+      check()
       if (response.status === 401) { this.signOut(); throw new AuthenticationError('credentials') }
       if (response.status === 403) throw new AuthenticationError('forbidden')
       if (response.status === 404) throw new AuthenticationError('notFound')
@@ -98,21 +109,47 @@ export class AuthenticationClient {
       if (response.status === 413) throw new AuthenticationError('tooLarge')
       if (expectedStatus !== undefined && response.status !== expectedStatus) throw new AuthenticationError('uncertain')
       if (!response.ok) throw new AuthenticationError('unavailable')
-      const data: unknown = await response.json()
-      this.#current(generation)
+      let data: unknown
+      if (context.maxResponseBytes !== undefined) {
+        const max = context.maxResponseBytes
+        if (!Number.isSafeInteger(max) || max < 1 || max > 4096 || !response.body) throw new AuthenticationError('unavailable')
+        if (context.strictJson && (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? '') ||
+          !response.headers.get('Cache-Control')?.split(',').some(value => value.trim().toLowerCase() === 'no-store') ||
+          response.headers.has('Content-Encoding') || response.headers.has('Content-Range'))) throw new AuthenticationError('unavailable')
+        const declared = response.headers.get('Content-Length')
+        if (declared !== null && (!/^[1-9][0-9]*$/.test(declared) || !Number.isSafeInteger(Number(declared)) || Number(declared) > max)) throw new AuthenticationError('unavailable')
+        reader = response.body.getReader()
+        const bytes = new Uint8Array(max)
+        let length = 0
+        while (true) {
+          check()
+          const part = await reader.read()
+          check()
+          if (part.done) break
+          if (part.value.byteLength > max - length) throw new AuthenticationError('unavailable')
+          bytes.set(part.value, length); length += part.value.byteLength
+        }
+        if (declared !== null && length !== Number(declared)) throw new AuthenticationError('unavailable')
+        try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))) }
+        finally { bytes.fill(0) }
+      } else data = await response.json()
+      check()
       return data
     } catch (error) {
       if (error instanceof AuthenticationError) throw error
-      this.#current(generation)
+      check()
       throw new AuthenticationError(expectedStatus === undefined ? 'unavailable' : 'uncertain')
     } finally {
+      controller.abort()
+      if (reader) { void reader.cancel().catch(() => {}); reader.releaseLock() }
+      context.signal?.removeEventListener('abort', abort)
       clearTimeout(timeout)
       this.#requests.delete(controller)
     }
   }
 
-  async #token(generation: number): Promise<string> {
-    const data = await this.#json('/api/auth/csrf', generation) as { headerName?: unknown; token?: unknown }
+  async #token(generation: number, context: RequestContext = {}): Promise<string> {
+    const data = await this.#json('/api/auth/csrf', generation, {}, undefined, { ...context, strictJson: false }) as { headerName?: unknown; token?: unknown }
     if (!data || data.headerName !== 'X-CSRF-TOKEN' || typeof data.token !== 'string' ||
         !data.token || data.token.length > 4096 || /\s/.test(data.token) || hasControl(data.token)) throw new AuthenticationError('unavailable')
     return data.token
@@ -201,17 +238,17 @@ export class AuthenticationClient {
 
   // API workflows must await this result before changing their own state.
   // Every unsafe call gets a fresh session-bound token and is sent exactly once.
-  async request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: BodyInit; headers?: HeadersInit; expectedStatus?: number } = {}): Promise<T> {
+  async request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: BodyInit; headers?: HeadersInit; expectedStatus?: number } & RequestContext = {}): Promise<T> {
     if (!/^\/api\/[A-Za-z0-9/_-]+(?:\?[^#\\\s]*)?$/.test(path) || this.#snapshot.status !== 'authenticated') throw new AuthenticationError('forbidden')
     const generation = this.#generation
     const method = options.method ?? 'GET'
     const headers = new Headers(options.headers)
     // Callers cannot supply authentication or stale CSRF state.
     headers.delete('X-CSRF-TOKEN')
-    if (method !== 'GET') headers.set('X-CSRF-TOKEN', await this.#token(generation))
+    if (method !== 'GET') headers.set('X-CSRF-TOKEN', await this.#token(generation, options))
     this.#current(generation)
-    const { expectedStatus, ...requestOptions } = options
-    const data = await this.#json(path, generation, { ...requestOptions, method, headers }, expectedStatus) as T
+    const { expectedStatus, signal, isCurrent, maxResponseBytes, strictJson, ...requestOptions } = options
+    const data = await this.#json(path, generation, { ...requestOptions, method, headers }, expectedStatus, { signal, isCurrent, maxResponseBytes, strictJson }) as T
     this.#current(generation)
     return data
   }

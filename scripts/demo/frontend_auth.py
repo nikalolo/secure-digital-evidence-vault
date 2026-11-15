@@ -3,8 +3,10 @@
 import argparse
 import base64
 import json
+import hashlib
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -59,6 +61,7 @@ def record_browser_result(result, runtime):
                  "membership access boundaries", "membership challenge", "membership audit",
                  "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
                  "evidence upload", "evidence upload boundaries", "evidence upload persistence", "evidence download acquisition", "evidence download authorized", "evidence download denials", "evidence download interruption",
+                 "evidence verification authorized", "evidence verification denials", "evidence verification challenge", "evidence verification interruption and audit", "evidence verification fault observations",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
@@ -67,12 +70,42 @@ def record_browser_result(result, runtime):
     mismatch = re.search(r"^Creation status mismatch: expected ([1-5][0-9]{2}), received ([1-5][0-9]{2})$", result.stderr, re.MULTILINE)
     if result.returncode != 0 and mismatch:
         print(f"FAIL: creation HTTP status expected {mismatch[1]}, received {mismatch[2]}", flush=True)
+    verification_status = re.search(r"^Verification status mismatch: expected ([1-5][0-9]{2}), received ([1-5][0-9]{2})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and verification_status:
+        print(f"FAIL: verification HTTP status expected {verification_status[1]}, received {verification_status[2]}", flush=True)
     require(result.returncode == 0, f"Real browser authentication failed at {stage}")
 
 
-def run(jar, java):
-    require(jar.is_file(), "Build the executable application JAR first")
+def build_backend(jar, java):
+    # Build from a clean committed backend input set; frontend work may be dirty.
+    revision = command(['git', 'rev-parse', 'HEAD'])
+    require(re.fullmatch(r'[0-9a-f]{40}', revision), 'Invalid source revision')
+    backend_paths = ['src', 'pom.xml', '.mvn', 'mvnw', 'mvnw.cmd']
+    require(not command(['git', 'status', '--porcelain=v1', '--untracked-files=all', '--', *backend_paths]),
+            'Backend build inputs must match the selected revision')
+    environment = child_environment()
+    selected_java = shutil.which(java) or java
+    environment['JAVA_HOME'] = str(Path(selected_java).resolve().parents[1])
+    wrapper = str(ROOT / ('mvnw.cmd' if sys.platform == 'win32' else 'mvnw'))
+    args = [wrapper] if sys.platform == 'win32' else ['sh', wrapper]
+    (ROOT / 'logs').mkdir(exist_ok=True)
+    # A clean build excludes stale compiler outputs. Preserve the preceding test
+    # reports outside target before invoking this optional acceptance build.
+    with (ROOT / 'logs/frontend-acceptance-build.log').open('wb') as log:
+        result = subprocess.run(args + ['--batch-mode', '--no-transfer-progress', '-DskipTests', 'clean', 'package'],
+                                cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=300)
+    require(result.returncode == 0 and jar.is_file(), 'Acceptance backend build failed; inspect private build log')
+    require(command(['git', 'rev-parse', 'HEAD']) == revision and
+            not command(['git', 'status', '--porcelain=v1', '--untracked-files=all', '--', *backend_paths]),
+            'Backend inputs changed during acceptance build')
+    return {'sourceRevision': revision, 'executableSha256': hashlib.sha256(jar.read_bytes()).hexdigest(),
+            'backendInputsClean': True, 'build': 'JDK 21 Maven package from selected committed backend inputs'}
+
+
+def run(jar, java, build=False):
     check_java(java)
+    provenance = build_backend(jar, java) if build else None
+    require(jar.is_file(), "Build the executable application JAR first")
     # Never connect the test frontend to an already running API or frontend.
     for port in (8080, 5173):
         with socket.socket() as probe:
@@ -82,6 +115,9 @@ def run(jar, java):
     parent.mkdir(exist_ok=True)
     runtime = Path(tempfile.mkdtemp(prefix="vault-frontend-auth-", dir=parent))
     private_directory(runtime)
+    if provenance:
+        (runtime / 'backend-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
+        print('PASS: backend rebuilt from source ' + provenance['sourceRevision'] + '; SHA-256 ' + provenance['executableSha256'], flush=True)
     storage = runtime / "storage"
     private_directory(storage)
     print(f"Private runtime diagnostics: {runtime}", flush=True)
@@ -158,9 +194,10 @@ def run(jar, java):
         result = run_browser(["node", "--input-type=module", "--eval", bootstrap],
                              cwd=ROOT / "frontend", env=env,
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
-                                 "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve())}), timeout=180)
+                                 "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve()),
+                                 "evidenceKey": app_env["VAULT_EVIDENCE_KEY_BASE64"]}), timeout=240)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, verification outcomes/roles/CSRF/revocation/immutable originals/required audit, and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 
@@ -169,9 +206,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar", type=Path, default=ROOT / "target/secure-digital-evidence-vault-0.0.1-SNAPSHOT.jar")
     parser.add_argument("--java", default="java")
+    parser.add_argument("--build-backend", action="store_true", help="Rebuild from clean committed backend inputs and record sanitized provenance")
     options = parser.parse_args()
     try:
-        run(options.jar.resolve(), options.java)
+        run(options.jar.resolve(), options.java, options.build_backend)
     except (DemoFailure, OSError, subprocess.SubprocessError) as error:
         message = str(error) if isinstance(error, DemoFailure) else type(error).__name__
         raise SystemExit(f"Frontend authentication acceptance failed: {message}") from None

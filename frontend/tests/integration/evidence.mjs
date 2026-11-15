@@ -75,7 +75,7 @@ export async function checkEvidenceDiscovery({ page, context, accounts, containe
   await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeDisabled()
   await page.getByRole('link', { name: last.items[0].originalFilename, exact: true }).click()
   await expect(page.getByRole('region', { name: 'Evidence acquisition metadata' })).toContainText(digest)
-  await expect(page.getByRole('region', { name: 'Evidence acquisition metadata' })).toContainText('no integrity verification result')
+  await expect(page.getByRole('region', { name: 'Evidence acquisition metadata' })).toContainText('A separate integrity observation does not change acquisition metadata')
   validate(await read(accounts[1], `${api}/${ids[0]}`, 200))
   setStage('evidence authorization')
   for (const account of [accounts[2], accounts[3], accounts[4]]) {

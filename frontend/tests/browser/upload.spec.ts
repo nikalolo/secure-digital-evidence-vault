@@ -121,5 +121,6 @@ test('upload roles CSRF and real proxy boundaries deny unsupported mutations', a
     await expect(page.getByText('ADMIN has no bypass.', { exact: false })).toBeVisible()
   }
   for (const method of ['PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) expect((await request.fetch(api, { method })).status()).toBe(404)
-  for (const suffix of ['/', '?x=1', `/${id}`, `/${id}/download`, `/${id}/verify`, `/${id}/custody`]) expect((await request.post(api + suffix, { data: 'synthetic' })).status()).toBe(404)
+  for (const suffix of ['/', '?x=1', `/${id}`, `/${id}/download`, `/${id}/verify/`, `/${id}/verify?x=1`, `/${id}/custody`]) expect((await request.post(api + suffix, { data: 'synthetic' })).status()).toBe(404)
+  expect((await request.get(api + `/${id}/verify`)).status()).toBe(404)
 })

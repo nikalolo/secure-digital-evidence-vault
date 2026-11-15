@@ -53,7 +53,7 @@ test('evidence listing and metadata details support keyboard mobile layout and s
   const details = page.getByRole('region', { name: 'Evidence acquisition metadata' })
   await expect(details).toContainText(item.originalFilename)
   for (const value of [id, item.submittedBy, item.receivedAt, item.sha256, '42 bytes']) await expect(details).toContainText(value)
-  await expect(details).toContainText('no integrity verification result')
+  await expect(details).toContainText('A separate integrity observation does not change acquisition metadata')
   await expect(page.locator('main script, main img, main iframe, main object, input[type=file]')).toHaveCount(0)
   await accessible(page)
   await page.getByRole('link', { name: 'Return to evidence list' }).click()

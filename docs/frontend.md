@@ -1020,3 +1020,7 @@ CI report coverage:
 Documentation:
 `docs/frontend.md`, `docs/security-model.md`, `docs/demo.md`.
 The local, Git-ignored `PLANS.md` was also updated.
+
+## Stage 4D: explicit evidence integrity observations
+
+See [the verification workflow](frontend-verification.md) for the exact empty POST and fresh session-bound CSRF contract, bounded strict JSON, five outcome meanings, cancellation/account isolation, exact proxy policy and acceptance evidence. This adds transient backend observations to evidence details; acquisition metadata and READY publication status remain unchanged.

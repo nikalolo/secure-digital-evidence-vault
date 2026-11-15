@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { cleanup } from './cleanup.mjs'
 import { checkEvidenceDiscovery } from './evidence.mjs'
 import { checkEvidenceDownload } from './download.mjs'
+import { checkEvidenceVerification } from './verify.mjs'
 import { checkEvidenceUpload } from './upload.mjs'
 
 let input = ''
@@ -20,7 +21,7 @@ let stage = 'HTTPS startup'
 const deadline = setTimeout(() => {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)
   process.exit(1)
-}, 90_000)
+}, 180_000)
 deadline.unref()
 const require = condition => { if (!condition) throw new Error('Synthetic authentication acceptance assertion failed') }
 try {
@@ -466,6 +467,11 @@ try {
   const downloadPaths = await checkEvidenceDownload({ page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
     basic, login, signOut, navigate, setStage: value => { stage = value } })
+  await protocol.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
+  const verificationPaths = await checkEvidenceVerification({ page, context, accounts, container, storage: fixture.storage, evidenceKey: fixture.evidenceKey,
+    caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
+    basic, login, signOut, navigate, setStage: value => { stage = value } })
+  await protocol.send('Fetch.disable')
   require(nativeChallenges === 0 && !monitorFailed)
   stage = 'local sign-out'
   await signOut()
@@ -481,7 +487,7 @@ try {
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
-  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path) || downloadPaths.has(path)))
+  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path) || downloadPaths.has(path) || verificationPaths.has(path)))
   await context.close()
 } catch {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)
