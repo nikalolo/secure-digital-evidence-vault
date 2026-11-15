@@ -1,11 +1,134 @@
 # Frontend authentication, cases and evidence metadata
 
-Stage 4A connects case-scoped evidence metadata listing and details alongside the
+Stage 4B adds evidence upload alongside case-scoped metadata listing/details and the
 completed case and membership workflows. Authentication retains the private
-in-memory client and identity-plus-CSRF bootstrap. Evidence upload, byte retrieval,
-verification and custody workflows remain unavailable. There is no file selection
-or evidence-byte request.
+in-memory client and identity-plus-CSRF bootstrap. Byte retrieval, verification and custody workflows remain unavailable.
+Only an explicit upload submission sends the selected file bytes.
 Backend code, security configuration, migrations and dependencies are unchanged.
+
+## Stage 4B secure evidence upload
+
+Verified directly against `EvidenceController`, `EvidenceIngestionService`,
+`Evidence`, V3's locked ingestion policy, security configuration, application YAML
+and real PostgreSQL integration assertions (including publication replay and
+concurrent STAGING conflict). No backend, migration or dependency changed.
+
+| Request | Contract |
+| --- | --- |
+| `POST /api/cases/{caseId}/evidence` | Raw `application/octet-stream` body, not multipart. Required literal `X-Evidence-Filename` and UUID `Idempotency-Key`, explicit Basic, fresh session-bound `X-CSRF-TOKEN` and session cookie. |
+| Success | Exactly 201 with `id`, `caseId`, `submittedBy`, `originalFilename`, `receivedAt`, `byteCount`, `sha256`. No status, storage, key or nonce fields. |
+
+The backend accepts any byte format and rejects empty bodies. The default bound is
+10,485,760 bytes, configurable from 1 through 16,777,216; concurrency defaults to
+2 (configurable 1?8). No limit-discovery endpoint exists. The UI conservatively
+limits to 10 MiB and handles 413 for a lower server limit. Backend filename rules
+reject blank names, more than 200 Java characters, dot/dot-dot, ISO controls,
+slash, backslash and colon. The UI further requires printable ASCII without edge
+spaces because the backend accepts a literal header with no Unicode encoding
+contract; it never silently changes a name. Rename a local copy if needed.
+No MIME allowlist, collection-time field or other provenance input is invented.
+
+Only active INVESTIGATOR users with active MANAGER/INVESTIGATOR case membership
+can ingest. ADMIN, ANALYST, AUDITOR and nonmembers have no bypass. Validation is
+not an authorization check: the backend remains authoritative and rechecks at
+reservation and publication under shared identity/membership locks. Unknown and
+inaccessible cases share 404 behavior; 401 clears the client context, 403 covers
+CSRF/access denial, 400 invalid metadata/empty body, 413 excessive bytes, 409
+idempotency conflict, and 503 resource/storage/crypto/audit/database unavailability.
+An unsupported content type may return 415. No raw error body is displayed.
+
+Retry UUIDs are scoped to the submitting user. Same case, exact filename, length
+and server-computed SHA-256 with existing READY returns the original acquisition
+and 201 without new encryption, custody or success events. A changed payload/case
+or STAGING/FAILED attempt returns 409; the UI requests operator reconciliation
+rather than promising eventual success. A new UUID intentionally creates a new
+acquisition, even for identical bytes. The frontend never automatically retries.
+It retains the selected immutable File, authentication snapshot, case and one
+cryptographically random UUID in memory for explicit same-attempt retries, with
+a fresh CSRF token for every POST. There is no automatic new key on failure.
+After confirmed success the user may explicitly start another acquisition.
+
+The existing client sends bytes once using fetch and provides a pending indicator,
+not percentage progress. Its 20-second request timeout may yield an uncertain
+outcome; backend ingestion can continue after browser abort, route change or
+sign-out. The UI warns about this and about losing the retry key on reload,
+leaving the page or account change. Old responses cannot update a newer screen
+or session. No credential, file, receipt or retry state is written to browser
+storage, logs or URLs; no preview, client hash or encryption is performed.
+Only exact, matching seven-field 201 receipts are rendered. The recorded digest
+and acknowledgement describe ingestion, not independent integrity verification.
+
+Backend processing bounds plaintext in memory, computes SHA-256, reserves unique
+per-key nonces, writes external-key AES-256-GCM with authenticated acquisition
+metadata, reads/authenticates the persisted representation, and atomically commits
+READY, initial custody and the required success audit. Plaintext buffers are
+cleared, originals remain immutable, and failed/STAGING recovery follows the
+existing backend rules. These are backend controls, not client-side guarantees
+against a compromised host or database owner.
+
+Only exact `POST /api/cases/{UUID}/evidence` was added to the UI proxy. Queries,
+trailing slashes and unsupported methods remain denied. Explicit Basic upload
+401s use the same narrowly scoped WWW-Authenticate suppression as existing
+cookie-bearing case commands; the denial remains intact. Metadata read challenges
+and upstream challenges remain unchanged. Host, Origin, HTTP/2 authority, HTTPS,
+CORS and fixed loopback target restrictions are preserved. Production hosting
+needs equivalent reviewed handling.
+
+Stage 4B verification (2026-11-15): typecheck, lint and production build passed;
+all 61 Node tests passed; focused upload browser tests passed 12/12; the complete
+88 desktop/mobile browser suite and actual identity gate passed. All 87 Python CI
+regressions passed, including 29 frontend report-gate regressions. The final full browser run after UI-label/reset, receipt validation and
+distinct-account UUID fixture refinements passed 88/88. Focused upload browser
+executions also passed 12/12. A focused run cleared the complete JSON report
+directory; the fail-closed gate detected the missing report, and the complete
+suite was run again to regenerate the full report before the final gate. Gates enforce the new identities, no skipped/missing/duplicated
+tests and no Playwright retries. Existing Ubuntu CI automatically runs the added
+Node/browser tests and Python gates; hosted execution is not claimed here.
+
+The extended real HTTPS/unmodified Spring Boot/disposable PostgreSQL acceptance
+passed. It deliberately discarded a real 201, then explicitly replayed the same
+File/key and got the original acquisition: one new evidence row, STAGING/READY
+success events and one initial custody row. It independently compared the known
+synthetic SHA-256, encrypted EV01 format and size, and absence of plaintext in the
+persisted representation. No encryption keys or nonce fields were queried or logged. Backend code
+performs authenticated readback before acknowledging publication. The harness
+also checked 409 for changed bytes, 400 empty bytes, 413 oversized bytes, 403
+missing CSRF, four policy denial audits across roles/cases, and proxy-versus-
+upstream Basic 401 behavior. It invoked no download/verification/custody endpoint.
+An initial acceptance preflight could not connect to stopped Docker Desktop;
+starting the engine resolved that prerequisite. The successful run confirmed
+owned process/container cleanup and free ports. Private synthetic diagnostics
+and ciphertext may remain under ignored `tmp/`; runtime secrets were not saved.
+
+Limitations: no accurate percentage progress, Unicode filename transport,
+server-limit discovery, durable retry recovery, operator reconciliation UI,
+independent source authenticity/verification, download or custody UI. Backend
+STAGING/FAILED conflicts cannot be resolved by this form. Files stay locked after
+an attempt so retry cannot change payload; to abandon an uncertain attempt and
+select a different file, leave deliberately after reading the warning. Confirmed
+success offers a fresh explicit acquisition. Backend single-instance recovery,
+external-key/backup and Windows durability limitations still apply. Other browser
+engines and manual assistive-technology review remain unverified. No full Java
+suite or hosted CI rerun is claimed; live acceptance used the existing executable
+of the unchanged backend.
+
+Stage 4B changed-file inventory (23 files):
+
+- Runtime: `frontend/config/proxy-policy.ts`, `frontend/src/app/App.tsx`,
+  `frontend/src/app/routes.ts`, `frontend/src/auth/client.ts`,
+  `frontend/src/cases/Cases.tsx`, `frontend/src/evidence/EvidenceDiscovery.tsx`,
+  `frontend/src/evidence/UploadEvidence.tsx`, `frontend/src/evidence/upload.ts`,
+  `frontend/src/features/Page.tsx`, `frontend/src/styles.css`.
+- Tests/harness: `frontend/tests/upload.test.ts`, `frontend/tests/proxy.test.ts`,
+  `frontend/tests/browser/upload.spec.ts`, `frontend/tests/browser/evidence.spec.ts`,
+  `frontend/tests/browser/foundation.spec.ts`,
+  `frontend/tests/integration/authentication.mjs`, `frontend/tests/integration/upload.mjs`,
+  `scripts/demo/frontend_auth.py`, `scripts/ci/frontend_reports.py`,
+  `scripts/ci/test_frontend_reports.py`.
+- Documentation: `docs/frontend.md`, `docs/security-model.md`, `docs/demo.md`.
+  The existing `PLANS.md` remains ignored and unstaged.
+
+Earlier Stage 4A and case-milestone results below are historical records.
 
 ## Stage 4A evidence discovery
 
@@ -444,8 +567,8 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of thirty-eight named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 53 named
+fail-closed CI check requiring each of forty-four named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 61 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
@@ -473,7 +596,7 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/cases/:caseId` | Server-authorized case details and additive membership grant form |
 | `/cases/:caseId/membership` | Connected grant form within authorized case context |
 | `/cases/:caseId/evidence` | Connected case-scoped metadata listing with opaque cursor navigation |
-| `/cases/:caseId/evidence/upload` | Upload preview; no file input |
+| `/cases/:caseId/evidence/upload` | Connected case-scoped raw upload with explicit same-key retry |
 | `/cases/:caseId/evidence/:evidenceId` | Connected public acquisition metadata; no bytes or previews |
 | `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
 | `/security` | Static security information and limitations |
@@ -521,14 +644,14 @@ The development proxy retains the fixed target **http://127.0.0.1:8080**. It all
 only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
 `/api/cases/{UUID}`, `/api/cases/{UUID}/evidence`,
 `/api/cases/{UUID}/evidence/{UUID}` and `/actuator/health`, plus exact
-`POST /api/cases` and `POST /api/cases/{UUID}/memberships`. Only evidence list
+`POST /api/cases`, `POST /api/cases/{UUID}/memberships` and `POST /api/cases/{UUID}/evidence`. Only evidence list
 pagination supports the canonical queries described above; other query variants
 are rejected.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
-business routes beyond case creation/discovery/details, membership grants and
-evidence metadata GETs. Evidence bytes, custody and unsupported commands remain denied.
+business routes beyond case creation/discovery/details, membership grants,
+evidence metadata GETs and raw evidence upload. Download, verification, custody and unsupported commands remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -628,8 +751,12 @@ nonexistent targets and incompatible roles are rejected. Operator-only read SQL
 checks exact `MEMBERSHIP_ASSIGNED`/`MEMBERSHIP_DENIED` counts and the active rows,
 including no service grant/denial audit from validation, CSRF, authentication or
 duplicate failures. Stage 4A then adds database-only synthetic metadata fixtures,
-a real AUDITOR case grant and the metadata-only acceptance described above. No
-evidence upload, byte retrieval, verification or custody workflow is exercised.
+a real AUDITOR case grant and the metadata acceptance described above. Stage 4B
+then uploads a small synthetic byte sequence, loses the accepted response, retries
+with the same key, and checks one acquisition, conflict/CSRF/size/role denials,
+SHA-256, encrypted file format/size, success/denial audit counts and original
+upstream Basic challenges. No byte retrieval, verification or custody workflow
+endpoint is invoked.
 The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.

@@ -38,6 +38,7 @@ export function EvidenceDiscovery({ caseId, evidenceId }: { caseId?: string; evi
   return <>
     <nav className="page-links" aria-label="Evidence navigation">
       <Link className="button" to={`/cases/${caseId}`}>Return to case</Link>
+      <Link className="button" to={`/cases/${caseId}/evidence/upload`}>Upload evidence</Link>
       {evidenceId !== undefined && <Link className="button" to={`/cases/${caseId}/evidence`}>Return to evidence list</Link>}
     </nav>
     <p className="notice">Metadata only. READY means published, not verified integrity. The SHA-256 is the recorded acquisition digest. Evidence bytes and previews are unavailable here.</p>

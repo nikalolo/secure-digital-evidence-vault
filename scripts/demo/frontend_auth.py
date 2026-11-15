@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in real browser/auth and case creation/read/grant acceptance; disposable PostgreSQL."""
+"""Opt-in real browser/auth, cases, metadata and upload acceptance; disposable PostgreSQL."""
 import argparse
 import base64
 import json
@@ -58,6 +58,7 @@ def record_browser_result(result, runtime):
                  "membership contracts and CSRF", "membership browser success", "membership duplicate",
                  "membership access boundaries", "membership challenge", "membership audit",
                  "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
+                 "evidence upload", "evidence upload boundaries", "evidence upload persistence",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
@@ -157,9 +158,9 @@ def run(jar, java):
         result = run_browser(["node", "--input-type=module", "--eval", bootstrap],
                              cwd=ROOT / "frontend", env=env,
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
-                                 "missingId": str(uuid.uuid4()), "container": container}), timeout=180)
+                                 "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve())}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, cases, grants, evidence metadata/pagination/authorization/audit, Basic challenges, cookie flags, CSRF renewal, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, metadata and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

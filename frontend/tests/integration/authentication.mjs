@@ -4,6 +4,7 @@ import { chromium, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { cleanup } from './cleanup.mjs'
 import { checkEvidenceDiscovery } from './evidence.mjs'
+import { checkEvidenceUpload } from './upload.mjs'
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk
@@ -456,6 +457,9 @@ try {
   require(audit === '2|4|3')
   await login(accounts[1])
   const evidencePaths = await checkEvidenceDiscovery({ page, context, accounts, container,
+    caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
+    basic, login, signOut, navigate, setStage: value => { stage = value } })
+  await checkEvidenceUpload({ page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
     basic, login, signOut, navigate, setStage: value => { stage = value } })
   stage = 'local sign-out'

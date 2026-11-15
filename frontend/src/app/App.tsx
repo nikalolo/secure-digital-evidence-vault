@@ -91,7 +91,7 @@ export function App() {
       }}>
       <div className="mobile-menu-heading"><h2 id="menu-title">Navigation</h2><button className="button" type="button" onClick={closeMenu} autoFocus>Close menu</button></div>
       <Navigation onNavigate={() => { restoreMenuFocus.current = false; closeMenu() }} />
-      <p className="muted">Case creation and discovery connected. Evidence and custody remain previews.</p>
+      <p className="muted">Cases, evidence metadata and upload connected. Download, verification and custody remain unavailable here.</p>
     </dialog>
   </>
 }

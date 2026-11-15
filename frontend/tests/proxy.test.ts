@@ -88,7 +88,7 @@ test('evidence proxy allows only metadata GETs and bounded canonical pagination 
     for (const suffix of ['', `/${e}`, '?limit=1', '?limit=50', '?limit=100', '?cursor=opaque_A-9', '?limit=50&cursor=opaque_A-9']) {
       assert.equal(isAllowedBackendRequest('GET', path + suffix), true)
       assert.equal(suppressNativeChallenge('GET', path + suffix, 'Basic synthetic', 401), false)
-      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal(isAllowedBackendRequest(method, path + suffix), false)
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal(isAllowedBackendRequest(method, path + suffix), method === 'POST' && suffix === '')
     }
     for (const suffix of ['/', '?', '?limit=0', '?limit=101', '?limit=050', '?limit=-1', '?cursor=', '?cursor=x=',
       '?cursor=' + 'x'.repeat(201), '?limit=50&limit=50', '?limit=50&cursor=x&extra=1', '?cursor=x&limit=50',
@@ -97,6 +97,20 @@ test('evidence proxy allows only metadata GETs and bounded canonical pagination 
     }
   }
   for (const path of ['/api/cases/invalid/evidence', `/api/cases/${c}/evidence/invalid`, `/api/cases/${c}/%65vidence`]) assert.equal(isAllowedBackendRequest('GET', path), false)
+})
+
+test('upload proxy allows only exact UUID POST and narrowly suppresses its Basic 401', () => {
+  for (const id of [c, c.toUpperCase()]) {
+    const path = `/api/cases/${id}/evidence`
+    assert.equal(isAllowedBackendRequest('POST', path), true)
+    assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', 401), true)
+    for (const status of [201, 403, 404, 409, 413, 503]) assert.equal(suppressNativeChallenge('POST', path, 'Basic synthetic', status), false)
+    for (const suffix of ['/', '?limit=50', '?x=1', '\n', `/${e}`, `/${e}/verify`, `/${e}/download`, `/${e}/custody`]) {
+      assert.equal(isAllowedBackendRequest('POST', path + suffix), false)
+      assert.equal(suppressNativeChallenge('POST', path + suffix, 'Basic synthetic', 401), false)
+    }
+    for (const method of ['PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal(isAllowedBackendRequest(method, path), false)
+  }
 })
 
  test('membership proxy permits only the exact UUID POST and keeps all other methods denied', () => {
