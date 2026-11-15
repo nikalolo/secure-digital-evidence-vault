@@ -1,5 +1,7 @@
 # Security Model
 
+Stage 4C adds the [frontend download workflow](frontend-download.md): exact authenticated GET, bounded response validation, temporary attachment handoff and account/route isolation. Existing backend investigator/analyst authorization, integrity checks and read auditing are unchanged. Exported files are outside vault access controls; browser handoff proves no durable receipt. Earlier stage-specific UI descriptions below are historical.
+
 ## Status and assets
 
 [Evidence metadata discovery](evidence-metadata-discovery.md) exposes only READY acquisition metadata to active, role-compatible case investigators/managers, analysts and auditors. ADMIN remains excluded; AUDITOR has no byte access. Case-scoped keyset pages and details select explicit public DTO fields without storage or crypto access. Shared identity/membership locks and required append-only metadata audit commit precede successful responses. V8 adds only the index, hardened read/lock helper and separate audit table; V1-V7 and existing histories are preserved. Metadata filter/authentication/binding rejection auditing remains deliberately deferred as documented in the feature report.

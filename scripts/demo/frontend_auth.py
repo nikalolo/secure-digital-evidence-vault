@@ -58,7 +58,7 @@ def record_browser_result(result, runtime):
                  "membership contracts and CSRF", "membership browser success", "membership duplicate",
                  "membership access boundaries", "membership challenge", "membership audit",
                  "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
-                 "evidence upload", "evidence upload boundaries", "evidence upload persistence",
+                 "evidence upload", "evidence upload boundaries", "evidence upload persistence", "evidence download acquisition", "evidence download authorized", "evidence download denials", "evidence download interruption",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
@@ -117,7 +117,7 @@ def run(jar, java):
         credentials = []
         for username, role in (("synthetic-admin", "ADMIN"), ("synthetic-investigator", "INVESTIGATOR"),
                                ("synthetic-analyst", "ANALYST"), ("synthetic-other", "INVESTIGATOR"),
-                               ("synthetic-auditor", "AUDITOR")):
+                               ("synthetic-auditor", "AUDITOR"), ("synthetic-download-nonmember", "INVESTIGATOR")):
             password = secrets.token_urlsafe(32)
             credentials.append({"username": username, "password": password, "role": role})
             provision = {**app_env, "VAULT_PROVISION_ENABLED": "true", "SPRING_MAIN_WEB_APPLICATION_TYPE": "none",
@@ -160,7 +160,7 @@ def run(jar, java):
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
                                  "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve())}), timeout=180)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, cases, grants, metadata and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

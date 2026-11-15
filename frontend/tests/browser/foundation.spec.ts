@@ -132,7 +132,7 @@ test('skip link reaches main content and proxy rejects mutations and unsupported
   await page.getByRole('link', { name: 'Skip to main content' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('main')).toBeFocused()
-  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/api/cases?limit=50', `${casePath.replace('/cases', '/api/cases')}/evidence?limit=101`, `${evidencePath.replace('/cases', '/api/cases')}/download`, `${evidencePath.replace('/cases', '/api/cases')}/custody`, '/actuator/env', '/actuator/health/db']) {
+  for (const path of ['/api/users', '/api/cases/not-a-uuid', '/api/cases?limit=50', `${casePath.replace('/cases', '/api/cases')}/evidence?limit=101`, `${evidencePath.replace('/cases', '/api/cases')}/download?x=1`, `${evidencePath.replace('/cases', '/api/cases')}/custody`, '/actuator/env', '/actuator/health/db']) {
     expect((await request.get(path)).status()).toBe(404)
   }
   // The dev boundary must reject this before it can reach the backend.

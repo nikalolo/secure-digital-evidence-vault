@@ -118,6 +118,66 @@ export class AuthenticationClient {
     return data.token
   }
 
+  // Exact binary read contract. Keep abort/generation guards alive through EOF.
+  async requestBinary(path: string, expectedBytes: number, signal: AbortSignal, isCurrent: () => boolean = () => true): Promise<{ blob: Blob; disposition: string }> {
+    const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+    if (/\s/.test(path) || !new RegExp(`^/api/cases/${uuid}/evidence/${uuid}/download$`).test(path) ||
+        this.#snapshot.status !== 'authenticated') throw new AuthenticationError('forbidden')
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 16777216) throw new AuthenticationError('unavailable')
+    const generation = this.#generation
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    const check = () => { this.#current(generation); if (controller.signal.aborted || !isCurrent()) throw new AuthenticationError('cancelled') }
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) abort()
+    this.#requests.add(controller)
+    const timeout = setTimeout(abort, 20_000)
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let bytes: Uint8Array<ArrayBuffer> | undefined
+    controller.signal.addEventListener('abort', () => { if (reader) void reader.cancel().catch(() => {}) }, { once: true })
+    try {
+      check()
+      const response = await this.#send(path, { method: 'GET', headers: { Authorization: this.#authorization!, Accept: 'application/octet-stream' },
+        signal: controller.signal, mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
+      check()
+      if (response.status === 401) { this.signOut(); throw new AuthenticationError('credentials') }
+      if (response.status === 403) throw new AuthenticationError('forbidden')
+      if (response.status === 404) throw new AuthenticationError('notFound')
+      if (response.status === 409) throw new AuthenticationError('conflict')
+      if (response.status !== 200 || response.headers.get('Content-Type') !== 'application/octet-stream' ||
+          response.headers.get('Content-Length') !== String(expectedBytes) || response.headers.get('X-Content-Type-Options') !== 'nosniff' ||
+          !response.headers.get('Cache-Control')?.split(',').some(value => value.trim().toLowerCase() === 'no-store') ||
+          response.headers.has('Content-Range') || response.headers.has('Content-Encoding') ||
+          !/^attachment; filename="[A-Za-z0-9._ -]{1,200}"$/.test(response.headers.get('Content-Disposition') ?? '') || !response.body)
+        throw new AuthenticationError('unavailable')
+      reader = response.body.getReader()
+      bytes = new Uint8Array(expectedBytes)
+      let length = 0
+      while (true) {
+        check()
+        const part = await reader.read()
+        check()
+        if (part.done) break
+        length += part.value.byteLength
+        if (length > expectedBytes || length > 16777216) throw new AuthenticationError('unavailable')
+        bytes.set(part.value, length - part.value.byteLength)
+      }
+      if (length !== expectedBytes) throw new AuthenticationError('unavailable')
+      check()
+      return { blob: new Blob([bytes], { type: 'application/octet-stream' }), disposition: response.headers.get('Content-Disposition')! }
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error
+      check()
+      throw new AuthenticationError('unavailable')
+    } finally {
+      controller.abort()
+      // Cancellation must not hold completion hostage to an unresponsive source.
+      if (reader) { void reader.cancel().catch(() => {}); reader.releaseLock() }
+      bytes?.fill(0)
+      clearTimeout(timeout); signal.removeEventListener('abort', abort); this.#requests.delete(controller)
+    }
+  }
+
   async login(username: string, password: string): Promise<void> {
     this.signOut()
     const generation = this.#generation
