@@ -4,7 +4,10 @@ This report describes the accepted Phase 1A baseline. Phase 1B.1 subsequently ad
 
 The later [membership authorization concurrency correction](membership-authorization-concurrency.md) adds V7 without changing V1-V6. Membership grants now lock actor/target identities in UUID order, then the manager membership, retaining SHARE locks through grant/audit commit. This closes the privileged policy-edit gap left by the original grant-only advisory lock. The linked report defines live single-row edits, multi-row maintenance restrictions, transaction guarantees and regression coverage; other Phase 1A operations are unchanged.
 
-Implemented scope: local identities, case creation, case metadata reads/lists, and additive case assignments. No evidence, cryptography, custody transfer, or reporting operations exist.
+At this historical checkpoint, scope was local identities, case creation,
+metadata reads/lists and additive assignments. Evidence acquisition, cryptography,
+retrieval, custody transfers and browser integration were implemented afterward;
+see the [current README](../README.md). Reporting remains future work.
 
 ## Authentication and transport
 
@@ -125,7 +128,7 @@ A commit-candidate and verification-log/report scan found no apparent credential
 
 ## Changed files
 
-- Modified: [PLANS.md](../PLANS.md)
+- Private planning notes are excluded from the published documentation.
 - Modified: [README.md](../README.md)
 - Modified: [docs/architecture.md](architecture.md)
 - Modified: [docs/security-model.md](security-model.md)

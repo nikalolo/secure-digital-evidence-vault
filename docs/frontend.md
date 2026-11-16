@@ -1,7 +1,26 @@
 # Frontend secure evidence workflows
 
-Stage 4C connects explicit evidence download on details. See [download design, contract and limitations](frontend-download.md). Stage 4B and earlier results below are historical records; download is now the sole additional byte endpoint exposed by the UI edge.
+## Current scope
 
+The browser integrates HTTPS authentication, case creation/discovery/details,
+additive membership grants, READY evidence metadata, raw upload, verified download,
+and explicit integrity verification. Custody remains a disconnected preview;
+its backend APIs exist, but the browser and local proxy do not expose them.
+The dashboard has no live statistics.
+
+For current commands, see [runtime and installation](#runtime-and-installation),
+[verification commands](#verification-commands), and
+[real backend acceptance](#isolated-real-backend-acceptance).
+See [download](frontend-download.md), [verification](frontend-verification.md),
+and the [documentation reproducibility record](reproducibility.md).
+
+## Historical milestone reports
+
+The stage-specific narratives below describe their original checkpoints.
+Statements that later workflows were unavailable apply only to those checkpoints;
+the current scope above supersedes them. Dated test counts are historical evidence.
+
+Stage 4C connects explicit evidence download on details. See [download design, contract and limitations](frontend-download.md). Stage 4B and earlier results below are historical records; download is now the sole additional byte endpoint exposed by the UI edge.
 
 Stage 4B adds evidence upload alongside case-scoped metadata listing/details and the
 completed case and membership workflows. Authentication retains the private
@@ -509,7 +528,7 @@ workflows stay deferred. No commit or push.
 
 ## Runtime and installation
 
-Use Node **24.22.0** and npm **11.19.1** (the locally available versions).
+Use Node **24.22.0** and npm **11.19.1** (the pinned CI baseline).
 The project accepts Node 24.22 or later within major 24 and enforces this through
 `engine-strict`. The lockfile records the exact resolved dependency graph.
 
@@ -520,8 +539,8 @@ node --version
 npm.cmd --version
 Set-Location frontend
 npm.cmd ci --cache ../tmp/npm-cache
-$env:VAULT_DEV_TLS_CERT = 'C:\local-tls\vault-127.0.0.1.pem'
-$env:VAULT_DEV_TLS_KEY = 'C:\local-tls\vault-127.0.0.1.key'
+$env:VAULT_DEV_TLS_CERT = Read-Host 'Absolute path to the trusted local certificate'
+$env:VAULT_DEV_TLS_KEY = Read-Host 'Absolute path to its private key'
 npm.cmd run dev
 ```
 
@@ -530,14 +549,14 @@ no execution-policy change is needed. On other shells use `npm` in place of
 `npm.cmd`, after changing into `frontend/`.
 
 Obtain a development certificate trusted by your browser with IP SAN `127.0.0.1`;
-the paths above are placeholders for files outside this repository and outside
+the supplied paths must identify files outside this repository and outside
 Vite's filesystem allowlist. Trust setup is an operator action. No certificate,
 private key or CA is shipped or installed by this application. Set both paths or
 neither; incomplete configuration fails startup. These are server-only variables,
 not `VITE_*` variables. Build does not require a certificate.
 
-Open **https://127.0.0.1:5173/** with the real backend bound to
-**http://127.0.0.1:8080** on the same host. The loopback hop is development-only;
+Open **`https://127.0.0.1:5173/`** with the real backend bound to
+**`http://127.0.0.1:8080`** on the same host. The loopback hop is development-only;
 the browser uses HTTPS and receives the backend's Secure cookie unchanged. Keep
 `SESSION_COOKIE_SECURE=true` (the default). Do not use a certificate-warning bypass
 for interactive credential entry. Without certificates, the HTTP shell can be
@@ -559,7 +578,7 @@ python ../scripts/ci/frontend_reports.py
 npm.cmd run preview
 ```
 
-Preview serves the production build at **http://127.0.0.1:4173/**; it has no API
+Preview serves the production build at **`http://127.0.0.1:4173/`**; it has no API
 proxy and sign-in is disabled over HTTP. Stop it with Ctrl+C. `npm test` runs Node
 authentication-client/proxy tests followed by Playwright checks against a local
 HTTPS server it starts and stops itself. Leave port 5173 free before testing.
@@ -570,8 +589,8 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of forty-four named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 61 named
+fail-closed CI check requiring each of fifty-four named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 78 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
@@ -600,7 +619,7 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/cases/:caseId/membership` | Connected grant form within authorized case context |
 | `/cases/:caseId/evidence` | Connected case-scoped metadata listing with opaque cursor navigation |
 | `/cases/:caseId/evidence/upload` | Connected case-scoped raw upload with explicit same-key retry |
-| `/cases/:caseId/evidence/:evidenceId` | Connected public acquisition metadata; no bytes or previews |
+| `/cases/:caseId/evidence/:evidenceId` | Connected acquisition metadata, explicit download and verification; no inline preview |
 | `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
 | `/security` | Static security information and limitations |
 | Any unmatched route | Not-found page |
@@ -643,18 +662,21 @@ CORS, and restrict allowed hosts. Vite's filesystem allowlist contains only
 `frontend/`; it does not expose the repository root or evidence storage. No secrets
 belong in `VITE_*` variables, which would be bundled into browser code.
 
-The development proxy retains the fixed target **http://127.0.0.1:8080**. It allows
+The development proxy retains the fixed target **`http://127.0.0.1:8080`**. It allows
 only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
 `/api/cases/{UUID}`, `/api/cases/{UUID}/evidence`,
-`/api/cases/{UUID}/evidence/{UUID}` and `/actuator/health`, plus exact
-`POST /api/cases`, `POST /api/cases/{UUID}/memberships` and `POST /api/cases/{UUID}/evidence`. Only evidence list
+`/api/cases/{UUID}/evidence/{UUID}`, `/api/cases/{UUID}/evidence/{UUID}/download`
+and `/actuator/health`, plus exact `POST /api/cases`,
+`POST /api/cases/{UUID}/memberships`, `POST /api/cases/{UUID}/evidence`
+and `POST /api/cases/{UUID}/evidence/{UUID}/verify`. Only evidence list
 pagination supports the canonical queries described above; other query variants
 are rejected.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
 business routes beyond case creation/discovery/details, membership grants,
-evidence metadata GETs and raw evidence upload. Download, verification, custody and unsupported commands remain denied.
+evidence metadata GETs, raw evidence upload, download and verification.
+Custody and unsupported commands remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -730,8 +752,13 @@ With the prerequisites in [the demo guide](demo.md), the built JAR, Node/fronten
 dependencies, OpenSSL, Docker, the cached PostgreSQL image and free ports 8080/5173:
 
 ```powershell
-python scripts/demo/frontend_auth.py --java 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot\bin\java.exe'
+python scripts/demo/frontend_auth.py --build-backend --java "$env:JAVA_HOME\bin\java.exe"
 ```
+
+Set `JAVA_HOME` to JDK 21. `--build-backend` requires clean committed backend
+inputs and records the revision and executable digest. It runs clean package
+with test execution skipped, so it does not replace full verification and removes
+earlier `target/` reports. Omit it only to use a deliberately selected existing JAR.
 
 Run this as the ordinary host user (the private-directory owner). It uses the
 existing offline provisioning path and disposable tmpfs PostgreSQL fixture with
@@ -758,8 +785,9 @@ a real AUDITOR case grant and the metadata acceptance described above. Stage 4B
 then uploads a small synthetic byte sequence, loses the accepted response, retries
 with the same key, and checks one acquisition, conflict/CSRF/size/role denials,
 SHA-256, encrypted file format/size, success/denial audit counts and original
-upstream Basic challenges. No byte retrieval, verification or custody workflow
-endpoint is invoked.
+upstream Basic challenges. Later stages additionally exercise real investigator/
+analyst downloads, all five integrity observations, audit failure, authorization
+denials, and unchanged originals. No custody workflow endpoint is invoked.
 The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.

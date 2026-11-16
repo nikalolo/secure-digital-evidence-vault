@@ -4,24 +4,39 @@
 
 Phase 1C adds the [custody workflow](phase-1c.md) within this modular monolith. V6 provides current-state projections, immutable local sequences, and restricted database functions that serialize transitions and policy locks with required audit in one transaction. No evidence storage/cryptographic format or earlier migration changes are made. Transfers described as future work elsewhere below are now implemented within that phase's explicit scope.
 
-Phase 1B.2 now implements authorized retrieval and independent verification. Its [concrete read protocol](phase-1b-2.md) supersedes planned retrieval below: bounded synchronous plaintext delivery only after GCM/SHA-256 verification and committed release authorization, separate server write outcomes, V5 append-only read observations, and investigator/analyst case permissions. No read changes acquisition or custody. Earlier phase descriptions below are historical.
+The [read protocol](phase-1b-2.md) uses bounded synchronous plaintext delivery
+after GCM/SHA-256 verification and committed release authorization, separate
+server write outcomes, V5 append-only observations and case permissions.
+Reads do not change acquisition or custody.
 
-Phase 1B.1 implemented acquisition. Its [concrete protocol](phase-1b-1.md) supersedes the planned ingestion protocol below: bounded plaintext memory, immutable reservation, exclusive encrypted object creation with force/read-back, logical STAGING -> READY publication without rename, and startup-only STAGING -> FAILED recovery. Initial custody and success audit commit with READY.
+The [acquisition protocol](phase-1b-1.md) implements bounded plaintext memory,
+immutable reservation, exclusive ciphertext creation/read-back, logical READY
+publication and startup-only recovery. Initial custody and success audit commit
+with READY.
 
-This document specifies the overall architecture. Phase 1A implements identities, case metadata and membership; Phase 1B.1 implements evidence acquisition; Phase 1B.2 implements retrieval and verification. Transfers and reporting remain planned. The first deployment target is a single application instance for one organization. Multi-tenancy, distributed storage and high availability are outside the initial scope.
+This document describes the backend MVP. Identity/case management, acquisition,
+retrieval/verification, custody transfers, and READY metadata discovery are
+implemented. The React interface integrates these through verification; custody
+remains a disconnected preview. Reporting is future work. Deployment assumes one
+application instance and one authoritative storage directory per database for one
+organization. Multi-tenancy, distributed storage and high availability are excluded.
 
-Use a modular monolith: Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway owns versioned database migrations through V5. The foundation is preserved. Identity, case and evidence services use parameterized JDBC and Spring transactions. See the phase reports for implemented boundaries and limitations.
+The modular monolith uses Java 21, Spring Boot 4.1.2, Spring Security, Maven
+Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway
+owns migrations V1–V8. Identity, case and evidence services primarily use
+parameterized JdbcTemplate, PostgreSQL functions and explicit Spring transactions.
+JPA remains a configured dependency, not the primary persistence model.
 
 ## Modules and dependencies
 
 | Module | Responsibilities |
 | --- | --- |
 | Identity and access | Authentication integration, stable actor identities, roles, authorization policy. |
-| Cases | InvestigationCase, CaseMembership, case lifecycle and scoped permissions. |
-| Evidence | Acquisition, immutable originals, annotations, storage lifecycle, retrieval, integrity verification. |
+| Cases | InvestigationCase, CaseMembership, creation, discovery and scoped grants. |
+| Evidence | Acquisition, immutable originals, metadata discovery, storage lifecycle, retrieval and integrity verification. |
 | Custody | Initial responsibility and accepted transfers; append-only custody history. |
 | Audit | Attributed security and operational events; later chain verification and independent checkpoints. |
-| Reporting | Authorized read models and exports; never a separate route around access policy. |
+| Reporting (future) | Authorized read models and exports; no implementation exists. |
 
 HTTP adapters invoke application use cases. Application services enforce authorization and coordinate domain rules, persistence, storage, cryptography, and audit recording. Domain rules must not depend on HTTP or filesystem details. Use focused interfaces for external boundaries, not an interface for every class.
 
@@ -34,31 +49,43 @@ Modules expose explicit operations and do not directly mutate one another's tabl
 | User / Principal | Stable identity retained for historical attribution after deactivation. |
 | InvestigationCase | Investigation identity and lifecycle. Minimal creation and access exist in Phase 1. |
 | CaseMembership | Explicit case-scoped permissions; global roles alone do not grant case access. |
-| Evidence | Unique acquisition identity, fixed case association, submitter, claimed provenance, server receipt time, original plaintext SHA-256 and byte count. |
+| Evidence | Unique acquisition identity, fixed case association, submitter, server receipt time, original plaintext SHA-256 and byte count. |
 | EvidenceContent | One original per evidence item initially; opaque storage ID, encryption format/key version, nonce, and storage readiness state. |
-| EvidenceAnnotation | Attributed additions or corrections that preserve previous statements. |
+| EvidenceAnnotation (future) | Attributed additions or corrections preserving previous statements; not implemented. |
 | CustodyEvent | Append-only responsibility history with an evidence-local sequence. |
 | CustodyTransfer | Pending request and terminal outcome; responsibility changes only on acceptance. |
 | IntegrityVerification | Immutable observation of a specific content object at a specific time. |
 | AuditEvent | Actor, action, target, outcome, server time, correlation ID, and necessary bounded context. |
 
-These are domain concepts, not a requirement to generate one class or table for each. Database constraints reinforce identifiers, associations, uniqueness, and lifecycle rules. Acquisition facts cannot be edited through application operations. Corrections append new statements. Identical bytes submitted separately remain distinct evidence acquisitions; no global deduplication in Phase 1.
+These are domain concepts, not a requirement to generate one class or table for
+each. Database constraints reinforce identifiers, associations, uniqueness, and
+lifecycle rules. Acquisition facts cannot be edited through application operations.
+General correction statements and attributed collection-provenance workflows are
+future work; they must append statements without rewriting existing facts.
+Identical bytes submitted separately remain distinct evidence acquisitions;
+there is no global deduplication in Phase 1.
 
-Record claimed collection time separately from server receipt time. A submitted provenance claim is not independently verified fact. Sequence numbers establish event ordering; timestamps alone are insufficient.
+Collection-time/provenance inputs are not implemented. Future claims must remain
+separate from server receipt time and independently verified facts. Sequence
+numbers establish custody ordering; timestamps alone are insufficient.
 
 ## Storage and acquisition protocol
 
 PostgreSQL stores metadata and histories. A dedicated filesystem directory stores encrypted evidence, outside the web root, using server-generated opaque names. Client filenames are display metadata only. The application must prevent traversal, symlink following, replacement of existing originals, and execution or automatic preview of evidence.
 
-Database and filesystem operations are not one atomic transaction. The first slice must implement and test this recoverable protocol:
+Database and filesystem operations are not one atomic transaction. The implemented protocol is:
 
-1. Authenticate and authorize the actor for the case. Reserve an acquisition ID and idempotency key in a short database transaction with state `PENDING`.
-2. Stream the bounded upload through plaintext SHA-256 calculation and authenticated encryption into an exclusively created encrypted staging object. Avoid long database transactions during upload.
-3. Complete encryption, validate size and format metadata, and durably finalize the object under its unique immutable storage ID using the selected filesystem's supported atomic publication mechanism. Never overwrite an existing object.
-4. In one database transaction, recheck authorization, record acquisition metadata, set `AVAILABLE`, and append initial custody and successful ingestion audit events. Only then acknowledge successful acquisition.
-5. On failure, retain a recoverable `PENDING` or explicit `FAILED` state. A reconciler resolves stale attempts and finalized objects without available records. It must not delete any referenced original; cleanup uses explicit eligibility checks and a grace period.
+1. Authenticate, authorize, validate metadata, and buffer the bounded raw plaintext body in memory; calculate SHA-256.
+2. Reauthorize and reserve immutable acquisition/content metadata, actor-scoped retry UUID and per-key unique nonce in a short `STAGING` transaction.
+3. Exclusively create the opaque encrypted object, persist its ownership flag, write AES-GCM ciphertext, force the file, and authenticate/read back its digest. No database connection is held during file writes.
+4. Recheck authorization under shared policy locks. Commit initial custody, success audit and `READY` together before acknowledging acquisition. Publication is logical; no rename occurs.
+5. Known failures become `FAILED` with audit before owned ciphertext cleanup. Startup-only reconciliation handles abandoned attempts under the writer lock. Unknown/unowned objects are retained for operator review; READY originals are never deleted by recovery.
 
-Only `AVAILABLE` content may be retrieved. A retry with the same actor-scoped idempotency key returns the original result or an in-progress/conflict response, never a second acquisition. Concurrent retries must not write to the same staging object. Retrying an encryption attempt uses a fresh nonce. Exact filesystem durability behavior and reconciliation thresholds must be resolved and tested before Phase 1 acceptance.
+Only `READY` content may be retrieved. An exact authorized READY retry returns
+the original acquisition; changed parameters or STAGING/FAILED return 409.
+Different retry UUIDs intentionally create separate acquisitions. See
+[the acquisition report](phase-1b-1.md) for nonce limits, ownership ambiguity,
+startup recovery and Windows directory-fsync limitations.
 
 ## Retrieval and verification
 
@@ -72,16 +99,36 @@ Persist verification outcomes separately from ingestion state: `VERIFIED`, `MISM
 
 Use separate migration and runtime database credentials. Runtime privileges prohibit update/delete of acquisition facts and historical custody, verification, and audit records; mutable workflow state uses separate constrained operations or tables. These controls do not restrain a database owner or compromised privileged host.
 
-Successful state changes and their required audit events commit together. Denied and failed operations need a separate audit transaction because the business transaction may roll back. Operational logs supplement, but do not replace, the audit record.
+Case creation and membership grants commit their state changes and required
+success audit together. Acquisition publication commits READY, initial custody,
+and success audit together. Each custody command commits its decision, required
+audit and any state/history changes in one explicit transaction; denial/conflict
+statuses become HTTP errors only after that transaction commits. Metadata reads
+likewise commit their service decision and access audit in one transaction,
+including service-evaluated denials and pagination errors.
+
+Case denials are caught after the business transaction rolls back and releases
+its connection, then recorded by `DenialRecorder` in a separate transaction.
+The ingestion wrapper also records authorization denials after leaving its
+explicit transaction blocks, or outside a transaction for an early denial.
+Known ingestion failures separately attempt to commit a FAILED transition and
+failure event together for an attempt still in STAGING; READY evidence is preserved.
+
+Read authorization, integrity observations and pre-release auditing use short
+explicit transactions. Delivery outcomes are recorded separately after the write
+attempt, and matching HTTP filter rejections use their own audit transaction.
+These paths do not provide universal rejection/failure audit coverage. Required
+audit failures block protected success; failed denial auditing preserves denial
+and emits a fixed alert. Operational logs supplement, but do not replace, audit.
 
 Backups must preserve a recoverable relationship among database state, ciphertext objects, and key versions. Restore drills verify availability and hashes. Production deployment assumptions and attacker-specific limitations are defined in [security-model.md](security-model.md); custody rules are defined in [chain-of-custody.md](chain-of-custody.md).
 
 ## Decisions still required
 
 - Authentication and initial identity/membership provisioning are selected for Phase 1A in [phase-1a.md](phase-1a.md); production identity lifecycle and operational hardening remain open.
-- Concrete size, concurrency, timeout, quota, and rate-limit budgets.
-- Filesystem/platform guarantees, durable publication implementation, and reconciliation timing.
-- Versioned encryption encoding, canonical authenticated metadata, nonce allocation and per-key usage limits.
+- Upload/read bounds and concurrency are implemented; deployment quotas and rate limits remain open.
+- Logical publication and startup reconciliation are implemented; platform durability and restore drills require operational validation.
+- Versioned encryption, canonical authenticated metadata and per-key nonce budgets are implemented in [Phase 1B.1](phase-1b-1.md).
 - Production key provider, rotation/recovery procedure, and backup custody.
 - Audit checkpoint destination and independent verification authority for stronger database-attack detection.
 - Retention, legal hold, account departure, and exceptional custody reassignment policy.

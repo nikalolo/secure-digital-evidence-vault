@@ -1,6 +1,10 @@
 # Phase 1B.1: authenticated evidence ingestion
 
-This slice implements acquisition only. There is no evidence download, metadata browsing, verification API, transfer workflow, report or UI. Cryptographic read-back is internal Java functionality. Phase 1A authentication, CSRF, provisioning and case permissions remain in effect.
+This historical slice implemented acquisition only. Download, metadata browsing,
+verification, custody transfers and browser workflows were added afterward; see
+the [current README](../README.md). The protocol and limitations below still
+apply, subject to later additive migrations. Dated verification counts describe
+their original checkpoints, not a fresh run.
 
 ## API and acquisition policy
 
@@ -58,7 +62,7 @@ try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
 $env:VAULT_EVIDENCE_KEY_BASE64 = [Convert]::ToBase64String($keyBytes)
 [Array]::Clear($keyBytes, 0, $keyBytes.Length)
 $env:VAULT_EVIDENCE_KEY_ID = 'dev-version-1'
-$env:VAULT_EVIDENCE_STORAGE = 'D:\EvidenceVaultPrivate'
+$env:VAULT_EVIDENCE_STORAGE = Read-Host 'Absolute path to the pre-provisioned private storage directory'
 ```
 
 Do not regenerate a different key under the same ID while retaining objects. Preserve required keys through protected secret storage and backups. Remove the environment secret after stopping the service. Tests generate ephemeral keys at runtime; examples contain no key material.
@@ -83,7 +87,10 @@ GCM, hashes and runtime append-only grants do not independently detect a databas
 
 ## Verification
 
-Run Windows-host `mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' clean verify` with Java 21 and Docker Desktop. PostgreSQL Testcontainers use separate runtime/migration roles and generated credentials/keys. Ryuk remains disabled; no container mounts the Docker socket.
+Run Windows-host `.\mvnw.cmd clean verify` with Java 21 and Docker Desktop.
+An optional local Maven cache may be selected separately. PostgreSQL Testcontainers
+use separate runtime/migration roles and generated credentials/keys. Ryuk remains
+disabled; no container mounts the Docker socket.
 
 Final verification on 2026-11-05 completed with BUILD SUCCESS in 2 minutes 47 seconds, Java 21.0.13, Spring Boot 4.1.2, Maven cache D:\MavenRepository, PostgreSQL 17.11 and Docker Desktop engine 29.9.2. Docker Desktop's CustomWslDistroDir was verified as D:\DockerDesktopWSL. Maven ran on the Windows host, outside the sandbox because its alternate Windows identity is incompatible with the runtime-account-only storage ACL. The initial sandbox storage test failed with AccessDenied; no ACL checks were weakened. The host verification passed.
 

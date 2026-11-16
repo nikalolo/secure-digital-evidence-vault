@@ -1,92 +1,226 @@
 # Secure Digital Evidence Vault
 
-A planned Java backend for secure digital evidence acquisition, controlled retrieval, and attributable chain-of-custody management. The project focuses on forensic integrity, authorization, recoverable storage workflows, and security testing.
+A Java backend MVP for acquiring digital evidence, preserving the received bytes,
+controlling case access, and recording accountable custody changes. It separates
+evidence integrity, access auditing, and custody: downloading a copy does not
+transfer responsibility, and a matching digest does not establish source authenticity.
 
-## Project status
+## Implemented scope
 
-The local [frontend foundation](docs/frontend.md) provides a React + TypeScript
-shell, accessible navigation, and explicitly disconnected page previews. See the
-guide for exact installation, startup, and verification commands. Authentication
-and backend API integration are not implemented in this milestone.
+| Workflow | Backend | React interface |
+| --- | --- | --- |
+| Identity | HTTP Basic authentication, active identities, BCrypt passwords, offline provisioning | HTTPS sign-in, identity/CSRF bootstrap, transient credentials, local sign-out |
+| Cases | Creation, authorized discovery/details, additive membership grants | Connected forms and case views |
+| Acquisition | Bounded raw upload, SHA-256, AES-256-GCM, idempotent READY replay, initial custody | Upload and explicit same-attempt retry; no preview |
+| Discovery | READY-only metadata, case-scoped keyset pagination, access auditing | Connected list/details and cursor navigation |
+| Read and verify | Authenticated download and independent integrity observation, required read auditing | Explicit download and Verify Integrity controls |
+| Custody | Request, accept, reject, cancel, explicit expiry, sequenced history | Disconnected preview; no custody API integration |
 
-Run the [isolated evidence lifecycle demo](docs/demo.md) for real HTTP acquisition,
-integrity checks, access-denied cases, custody transfer and verified retrieval.
+READY means acquisition publication committed; it is not a current integrity check.
 
-Evidence metadata discovery adds authenticated READY-only list/detail GET routes, explicit acquisition metadata DTOs, bounded keyset pagination and append-only metadata-access auditing. Explicit case investigators/managers, analysts and auditors can read metadata; ADMIN has no bypass and AUDITOR gains no byte access. Additive V8 preserves V1-V7, evidence bytes and custody workflows. See [API, pagination, permissions and limits](docs/evidence-metadata-discovery.md). Java 21 clean verify passed **172 tests** on 2026-11-08 (141 baseline plus 31 new), zero failures/errors/skips. Ready for security review; earlier checkpoints below are historical.
+This is a portfolio MVP with security regression tests and explicit deployment
+limits. It is not production-certified or forensic-certified and makes no claim
+of legal admissibility.
 
-Phase 1C adds custody requests, acceptance, rejection, cancellation, explicit 24-hour expiry and immutable history. See [Phase 1C API, database safeguards and operational limits](docs/phase-1c.md). Current-custodian and named-recipient authorization are case-scoped; custody does not grant evidence-byte access. V6 is additive and preserves V1-V5 and existing encrypted evidence. Java 21 Maven clean verify passed all 117 tests (91 previous plus 26 custody cases) on 2026-11-05, with zero failures/errors/skips. Phase 1C is ready for final security review; earlier phase descriptions below are historical.
+## Stack and architecture
 
-Phase 0, Phase 1A and Phase 1B.1 are complete. Phase 1B.2 adds authorized downloads and independent integrity verification with append-only read auditing, building on bounded encrypted ingestion and immutable initial custody. ADMIN has no automatic case access. Custody transfers and reports remain planned. Only aggregate health is public; all other supported operations require authentication and service authorization.
+Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper 3.9.11, PostgreSQL
+17.11, Flyway, Docker Compose, Boot-managed JUnit 6, and Testcontainers.
+The interface uses React 19, TypeScript, Vite, and Playwright.
 
-See [Phase 1B.2 endpoints, permissions, failure outcomes, audit semantics and limits](docs/phase-1b-2.md). GET `/api/cases/{caseId}/evidence/{evidenceId}/download` authenticates GCM and checks SHA-256 before releasing any bytes. POST on the corresponding `/verify` route requires CSRF and returns an integrity observation without plaintext. Explicit investigator/manager or analyst membership is required; AUDITOR cannot use either endpoint. Reads are limited to 16 MiB per object and two concurrent operations by default (`VAULT_EVIDENCE_CONCURRENT_READS`, range 1–8).
+The application is a modular monolith organized into identity, cases, and evidence
+packages. Controllers call services that coordinate policy, cryptography, private
+filesystem storage, and persistence. Persistence primarily uses parameterized
+`JdbcTemplate`, PostgreSQL functions, and explicit Spring transactions. Spring
+Data JPA remains a dependency with Hibernate schema validation configured; it is
+not the application's primary persistence model.
 
-Phase 1B.2 verification: Java 21 Maven `clean verify` passed all 89 tests on 2026-11-05 (66 baseline plus 23 new; zero failures/errors/skips), including PostgreSQL authorization, crypto failures, audit rollback, concurrency and populated V4-to-V5 read compatibility. Implementation awaits final security review.
-
-See [Phase 1A API, secure provisioning, TLS, and limitations](docs/phase-1a.md) before running the application. No accounts are created on normal startup.
-
-Normal server startup also requires an external evidence key and a pre-provisioned private directory. See [Phase 1B.1 API, key setup, ciphertext format, recovery and limitations](docs/phase-1b-1.md). Offline identity provisioning needs no evidence configuration.
-
-## Implemented first workflow
-
-An authenticated investigator uploads evidence into an assigned case. The vault preserves the acquired bytes in encrypted storage, records their SHA-256 digest and initial custody, and supports authorized retrieval and time-specific integrity verification with audit records.
-
-Later slices add accepted custody transfers, richer case workflows, independently checked audit history, operational key recovery, and forensic reports.
-
-## Architecture and technology
-
-A modular monolith with a single initial application instance, PostgreSQL for metadata/history, and private filesystem storage for encrypted evidence.
-
-Stack: Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA, Maven Wrapper, PostgreSQL, Flyway database migrations, Docker Compose, Boot-managed JUnit 6, and Testcontainers. Microservices, Kubernetes, blockchain, and distributed storage are outside the initial scope.
-
-## Windows host build
-
-GitHub Actions runs Java 21 `clean verify` with PostgreSQL Testcontainers, resolved dependency vulnerability checks and redacted Git-history/source secret scanning. See [CI/security checks, local commands and failure diagnosis](docs/ci-security.md). GitHub-hosted execution must confirm the new workflow before relying on its status checks.
-
-Run from `D:\Projects\secure-digital-evidence-vault` in PowerShell with Java 21 and `JAVA_HOME` configured. Maven runs on the host, never inside Docker. Keep the wrapper distribution, dependency cache, and temporary downloads on D:
-
-```powershell
-$env:MAVEN_USER_HOME = 'D:\MavenRepository'
-$env:TEMP = Join-Path $PWD 'tmp'
-$env:TMP = $env:TEMP
-New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
-.\mvnw.cmd -version
-.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' compile test
-.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' package
+```mermaid
+flowchart LR
+    UI[React browser] -->|HTTPS and explicit Basic| Edge[Local Vite proxy]
+    Edge -->|Fixed loopback HTTP| API[Spring MVC and Security]
+    API --> Services[Identity / Cases / Evidence services]
+    Services -->|JDBC and explicit transactions| DB[(PostgreSQL metadata and histories)]
+    Services --> Crypto[AES-GCM and SHA-256]
+    Crypto --> Storage[(Private ciphertext directory)]
+    Key[External environment key] --> Crypto
 ```
 
-`test` runs security tests without PostgreSQL. `package` also compiles integration tests and produces the executable JAR, but does not execute integration tests. Full verification uses:
+The proxy is a local development boundary, not a production hosting design.
+See the [architecture](docs/architecture.md) and [security model](docs/security-model.md).
+
+## Authentication and authorization
+
+HTTP Basic credentials are checked on every API request. Passwords use BCrypt
+with cost 12; normal startup creates no accounts. An offline command provisions
+identities, with ADMIN required first. There is no public registration or identity
+administration HTTP API.
+
+Global roles bound eligibility; active case memberships grant resource scope.
+INVESTIGATOR with MANAGER/INVESTIGATOR responsibility can acquire and read evidence;
+ANALYST with ANALYST responsibility can download and verify. AUDITOR can read
+assigned metadata and custody history, but cannot access evidence bytes. ADMIN
+has no automatic case or evidence access. Membership grants require the case manager.
+Services reload policy and sensitive operations hold policy locks through commit.
+
+CSRF protection remains enabled, including for Basic authentication. Mutations
+require a token from `/api/auth/csrf` and its session cookie; the browser fetches
+a fresh token before each attempt. Sessions hold CSRF state, not login state;
+cookies default to Secure, HttpOnly, SameSite=Strict and a 15-minute idle timeout.
+The browser keeps credentials in private memory; refresh requires sign-in again.
+Local sign-out does not revoke server credentials.
+
+## Acquisition, encryption, and integrity
+
+Uploads are raw `application/octet-stream`, bounded to 10 MiB by default
+(configurable up to 16 MiB), with two concurrent uploads by default. Multipart
+spooling is disabled. Filenames are validated display metadata, never storage paths.
+
+The backend hashes acquired plaintext with SHA-256 and reserves immutable metadata
+and a per-key unique nonce. It exclusively creates an opaque ciphertext object,
+uses AES-256-GCM with acquisition metadata as authenticated additional data, forces
+the file, then reads it back and verifies it. READY publication, initial custody,
+and success audit commit together. Original acquired evidence is never replaced
+in place. Exact authorized READY retries return the original acquisition; conflicting
+or unresolved attempts return 409.
+
+Downloads authenticate GCM and compare SHA-256 before releasing any plaintext.
+Verification returns a time-specific observation without releasing bytes. Reads
+are bounded to 16 MiB and default to two concurrent operations shared by download
+and verification. A required audit failure blocks release; server write completion
+does not prove client receipt. See [acquisition and recovery](docs/phase-1b-1.md)
+and [read semantics](docs/phase-1b-2.md).
+
+## Custody, migrations, and audit safeguards
+
+The [custody API](docs/phase-1c.md) records internal accountable responsibility.
+One pending transfer is permitted per evidence item. Only the named recipient can
+accept; rejection, requester cancellation, and an explicit expiry operation retain
+the current custodian. The deadline is 24 hours, with no background expiry worker.
+Expected versions, per-evidence row locks, and unique sequences serialize competing
+commands. Custody does not grant byte access. The browser does not yet invoke these APIs.
+
+Flyway migrations [V1](src/main/resources/db/migration/V1__initialize_schema.sql)
+through V8 define the schema,
+ingestion constraints, read auditing, custody functions, membership policy locks,
+and metadata discovery. Migration and runtime database credentials are separate.
+Runtime grants and database constraints restrict original facts and histories;
+custody mutations use narrow functions with fixed search paths. Required business
+state and audit changes commit atomically. Denial auditing has deliberately limited
+filter coverage; histories are append-only under runtime privileges, with no
+independent tamper checkpoint protecting against a database owner.
+
+See [metadata pagination](docs/evidence-metadata-discovery.md),
+[membership concurrency](docs/membership-authorization-concurrency.md), and
+[custody semantics](docs/chain-of-custody.md).
+
+## Prerequisites and local setup
+
+- JDK 21; set `JAVA_HOME` and confirm the wrapper uses it.
+- Maven Wrapper included; no global Maven installation required. Initial resolution needs network access.
+- Docker with a Linux engine for PostgreSQL and integration tests. Compose pins `postgres:17.11-alpine`.
+- Node `>=24.22.0 <25` and npm 11.19.1 for the interface; `engine-strict` is enabled.
+- Python 3.11+ for demos/check helpers; OpenSSL and Google Chrome for local browser tests.
+- A browser-trusted development certificate with IP SAN `127.0.0.1` for interactive sign-in.
+
+Follow [local setup](docs/local-setup.md) for database secrets, environment export,
+private storage permissions, the external 32-byte encryption key, synthetic identity
+provisioning, and backend/frontend startup. Compose reads a private `.env`; Java
+and Maven do not. Only placeholders belong in [.env.example](.env.example).
+No credentials, keys, certificates, or uploaded evidence belong in Git.
+
+## Synthetic demonstration
+
+The [demo guide](docs/demo.md) runs a separate disposable PostgreSQL environment
+and the packaged backend with generated identities, an ephemeral encryption key,
+and synthetic bytes. It demonstrates acquisition, denials, metadata, verification,
+accepted custody transfer, unchanged originals, and verified retrieval.
+
+From the repository root in PowerShell, after configuring JDK 21 and Docker:
 
 ```powershell
-.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' verify
+.\mvnw.cmd package
+docker pull postgres:17.11-alpine
+python scripts/demo/demo.py --java "$env:JAVA_HOME\bin\java.exe"
 ```
 
-Before `verify` or `docker compose up`, ensure Docker's Linux engine is running and verify Docker Desktop's disk image location is on D:. A Linux `DockerRootDir` alone does not establish the host drive. Integration tests use a disposable PostgreSQL container with random test passwords, the same role bootstrap SQL as Compose, and the real Flyway migration. They verify startup, restricted runtime privileges, public aggregate health, denied routes, and the Phase 1A identity/case authorization behavior described in docs/phase-1a.md. Docker unavailability fails full verification; tests are not automatically skipped.
+This HTTP-only harness disables Secure cookies only in its isolated loopback child
+process. The separate [real browser acceptance](docs/frontend.md#isolated-real-backend-acceptance)
+uses HTTPS and Secure cookies. Both own their resources and preserve private
+diagnostics under ignored `tmp/`; forced termination can leave resources requiring
+ownership-checked cleanup. Never use real accounts or evidence in either demo.
 
-Failsafe disables Testcontainers' Ryuk helper because it mounts the Docker socket. No privileged containers or container socket mounts are used. The JUnit Testcontainers extension stops PostgreSQL after normal test completion; a forcibly terminated JVM can leave test containers requiring manual cleanup. Run integration tests through Maven so this configuration applies.
+## Tests and checks
 
-## Local database and application
-
-Copy `.env.example` to a private `.env` and supply distinct, nonblank admin, migration, and runtime passwords. Never commit it. After verifying Docker storage on D:, start PostgreSQL with `docker compose up -d postgres`. It binds only to localhost. The bootstrap SQL initializes roles and the `vault` schema only on a new volume; changing `.env` does not rotate existing database credentials. Do not delete a populated volume to apply configuration changes.
-
-Compose reads `.env`; Java and Maven do not. Export `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `DB_MIGRATION_USERNAME`, and `DB_MIGRATION_PASSWORD` into the application process environment before running:
+Run from the repository root in PowerShell:
 
 ```powershell
-.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' spring-boot:run
+.\mvnw.cmd test
+.\mvnw.cmd verify
+python scripts/ci/checks.py secrets
 ```
 
-Flyway uses the migration role; JPA uses the restricted runtime role with schema validation and no automatic schema creation. Required credentials have no defaults. V1 records the foundation; V2 creates identity, case, membership and security events; V3 adds acquisition facts, encryption metadata, constrained ingestion state, ingestion events and initial custody with explicit runtime grants. V4 requires every new ingestion row to start unowned in STAGING, complementing V3's transition guards without changing existing evidence.
+`test` runs unit/security/storage/crypto/custody tests without PostgreSQL.
+`verify` also runs real PostgreSQL Testcontainers integration tests and migrations;
+Docker absence is a failure. `package` produces the executable and runs unit tests,
+but does not execute integration tests. On Linux use `sh mvnw` and `python3`.
+The [CI guide](docs/ci-security.md) describes full verification, report gates,
+dependency scanning, and redacted full-history/source secret scans.
 
-V5 adds append-only read audit/verification observations and a restricted shared-lock read-authorization function. It does not rewrite existing evidence or V1–V4.
+From `frontend/` in PowerShell:
 
-## Security scope
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd run lint
+npm.cmd test
+python ../scripts/ci/frontend_reports.py
+```
 
-The vault is intended to preserve what it receives; it cannot establish the truth of submitted evidence or its pre-ingestion provenance. Application-level immutability, encrypted storage, and integrity verification have different guarantees against application users, storage attackers, database attackers, and a compromised host. SHA-256, AES-GCM, and hash chaining alone do not provide absolute forensic integrity.
+`build` includes typechecking; `test` runs Node tests and desktop/mobile browser
+tests with mocked APIs. Real backend acceptance is a separate opt-in command.
+Use `npm` on other shells. See [frontend setup and tests](docs/frontend.md).
 
-## Specification
+The [reproducibility record](docs/reproducibility.md) distinguishes commands
+executed for this documentation review from inspected steps and prior test reports.
+Testcontainers' Ryuk is disabled; normal JUnit teardown stops its database, while
+a killed JVM can leave a container. Do not use broad Docker prune or delete volumes.
 
-- [Project goals](GOALS.md)
-- [Development plan and acceptance criteria](PLANS.md)
-- [Modular architecture and unresolved decisions](docs/architecture.md)
-- [Security model and trust boundaries](docs/security-model.md)
-- [Chain-of-custody semantics](docs/chain-of-custody.md)
-- [Contributor instructions](AGENTS.md)
+## Security assumptions and known limitations
+
+- One application instance and one authoritative private storage directory per database.
+  The host, application process, database owners, and credential holders remain trusted.
+- Evidence-file encryption does not encrypt PostgreSQL metadata. No KMS/HSM,
+  historical-key registry, rotation command, or automated key recovery exists.
+  Losing the key loses availability; coordinated database/ciphertext/key backups
+  and restore drills remain operator responsibilities. An older database restore
+  requires a fresh encryption key before new acquisitions.
+- Startup reconciles abandoned ingestion attempts; uncertain client outcomes and
+  unowned objects still require operator review. Windows lacks portable directory
+  fsync here, and localized Windows ACL compatibility needs review. No unconditional
+  power-loss durability guarantee is made.
+- Limits constrain memory and concurrency; production rate limits, quotas, TLS/edge
+  hosting, monitoring, retention, and recovery procedures require deployment work.
+  Case discovery is capped at 100; evidence pages are live views, not export snapshots.
+- Hashes and GCM detect faults against trusted baselines when checked. They do not
+  establish pre-ingestion provenance or protect against a compromised host/database
+  owner. Authorized recipients can copy exported files; browser handoff proves no receipt.
+- No general audit-query API, continuous integrity monitor, comprehensive filter/login
+  audit coverage, or independent audit-chain/checkpoint verification is implemented.
+
+## Excluded from this MVP
+
+Custody browser integration, reports/forensic exports, evidence annotations and
+collection-provenance forms, identity lifecycle/admin UI, membership removal API,
+exceptional custody reassignment, automatic transfer expiry, retention/legal hold,
+large-file streaming, key rotation/recovery, independent audit checkpoints,
+multi-tenancy, distributed storage, high availability, microservices, Kubernetes,
+and blockchain are future work outside the implemented MVP.
+
+For presentation, sanitized screenshots of synthetic case/evidence views would
+complement the architecture diagram above. They must exclude credentials and real data.
+
+## License
+
+No project license has been selected. The repository owner must approve the
+licensing decision before a license is added.
