@@ -44,7 +44,7 @@ Default deny. Require an active authenticated identity, a permitted operation, a
 
 | Role | Intended scope |
 | --- | --- |
-| ADMIN | Manage identities and global roles; no implicit evidence download, case membership, or custody transfer authority. |
+| ADMIN | Required first identity for offline provisioning; no identity-administration HTTP API or implicit case, evidence-byte, or custody authority. |
 | INVESTIGATOR | Create a case and receive its initial management membership; ingest/retrieve and manage assignments only where explicitly granted. Transfer requests additionally require current custody. |
 | ANALYST | Read and verify assigned case evidence where granted; cannot rewrite originals or assume custody merely by reading. |
 | AUDITOR | Read authorized acquisition metadata and audit/custody histories with an explicit compatible case grant; no evidence-byte access or authority to change records. |
@@ -82,12 +82,12 @@ rendered. Stage 4B adds only raw case-scoped upload with exact receipt validatio
 same-file, same-user/case idempotency-key retry. Fresh CSRF/session handling and
 backend-only investigator authorization remain authoritative. Uncertain ingestion
 can finish after client cancellation; no automatic retry or browser persistence
-is used. Upload acknowledgement is not independent verification. Download,
-verification UI and custody workflows remain deferred. To prevent
+is used. Upload acknowledgement is not independent verification. Download and
+explicit verification are implemented; browser custody integration remains deferred. To prevent
 native browser Basic dialogs on cookie-bearing calls, the trusted development
 UI proxy removes WWW-Authenticate only from explicit Basic GET /api/auth/csrf
 and exact POST /api/cases, POST /api/cases/{UUID}/memberships and
-POST /api/cases/{UUID}/evidence 401 responses,
+POST /api/cases/{UUID}/evidence and POST /api/cases/{UUID}/evidence/{UUID}/verify 401 responses,
 retaining the denial and backend checks. Other paths/methods/statuses and
 case/identity read challenges retain their existing behavior.
 Production hosting needs equivalent narrow handling or a reviewed replacement
@@ -97,7 +97,7 @@ authentication design; this development proxy is not production hosting.
 
 - SHA-256 records the digest of the plaintext bytes actually acquired. Verification compares against that preserved baseline; hashing does not establish source authenticity.
 - AES-GCM authenticates encrypted content under a secret key with correct nonce handling. Bind immutable evidence identity and format metadata as authenticated additional data using a versioned encoding. It does not prove collector honesty or protect a compromised runtime.
-- Application operations never replace acquired originals. Annotations and corrections append attributable records. Storage and database protections are layered controls, not absolute immutability against privileged operators.
+- Application operations never replace acquired originals. General annotation/correction workflows are not implemented; future corrections must preserve earlier statements. Storage and database protections are layered controls, not absolute immutability against privileged operators.
 - Phase 1 audit and custody histories are append-only for application users and constrained runtime credentials. They are not independently tamper-evident against a database owner.
 - A later hash chain can reveal inconsistent modifications relative to a trusted reference. An attacker rewriting an entire unkeyed chain can recompute it; truncation and rollback require an independently retained checkpoint including sequence and chain head. Checkpoint interval defines an exposure window. A signing key on the compromised host is not an independent trust anchor.
 - Integrity observations have a timestamp and outcome. No continuous-detection claim is made. Verification failures block release and preserve evidence for investigation; missing bytes and lost keys may prevent recovery.
@@ -110,9 +110,14 @@ Provision keys externally through environment configuration or an appropriate se
 
 Every object records a non-secret key identifier and format version. Nonces must never repeat under the same key; use a reviewed generation/allocation policy with usage limits and restart/restore behavior. Fresh encryption retries require fresh nonces. Authentication tags must be validated before plaintext release.
 
-Rotation selects a new key version for new acquisitions and retains protected old versions for retrieval. Do not silently rewrite existing ciphertext. Any later re-encryption workflow creates and verifies a new storage representation with an audit trail while preserving the original plaintext identity and required retention guarantees.
+Only one active environment key is implemented; there is no historical-key registry
+or rotation command. A future rotation design must retain old keys for retrieval
+and preserve original ciphertext. It must not silently rewrite evidence.
 
-Back up keys separately with controlled recovery access. Loss of necessary keys is loss of evidence availability. Production key provider, recovery authority, exact encoding, nonce policy, and rotation procedures remain design prerequisites rather than implemented guarantees.
+Back up keys separately with controlled recovery access. Loss of necessary keys
+is loss of availability. Versioned encoding, authenticated metadata and nonce
+budgets are implemented in [the acquisition protocol](phase-1b-1.md). A production
+key provider, recovery authority and rotation procedures remain future work.
 
 ## Operational assumptions
 

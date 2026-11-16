@@ -19,6 +19,9 @@ the existing membership API. Stage 4B extends this harness with a small syntheti
 lost response followed by explicit same-key replay, payload conflict, size/CSRF/role
 denials, unchanged upstream Basic challenge, and private ciphertext/hash/audit
 checks. Stage 4C adds fresh synthetic acquisition and real investigator/analyst browser downloads, role/case/inactive denials, exact plaintext and unchanged ciphertext/acquisition/custody checks, read auditing and deliberately interrupted delivery. It invokes no verification or custody workflow endpoint. See [download details](frontend-download.md).
+Stage 4D additionally exercises all five verification outcomes, required audit
+failure, fresh CSRF, account isolation and unchanged originals through the real
+HTTPS interface. See [verification details](frontend-verification.md).
 The lifecycle harness below remains a separate HTTP-only demonstration.
 
 `scripts/demo/demo.py` runs the packaged application and calls its real HTTP APIs.
@@ -35,8 +38,7 @@ database migration is changed.
   `docker pull postgres:17.11-alpine`. The harness uses `--pull=never`.
 - Free local ports and enough memory for PostgreSQL and Spring Boot. Both listeners
   bind to `127.0.0.1` on dynamically allocated ports.
-- On this Windows workstation, verify Docker Desktop's disk image remains on D:.
-  The established setting is `CustomWslDistroDir=D:\DockerDesktopWSL`.
+- Ensure Docker has sufficient disk space on the operator's chosen storage drive.
 
 Do not supply a `.env` file or production database settings. The harness creates its
 own database and strips inherited application/JVM overrides from child processes.
@@ -45,17 +47,17 @@ Use a trusted checkout: the executable JAR and provisioning command are trusted 
 ## Windows PowerShell
 
 Run from the repository root in a normal host-user PowerShell, not under a separate
-sandbox identity. Use the explicit Java path to avoid picking an older JVM from PATH.
+sandbox identity. Set `JAVA_HOME` to JDK 21 and verify the wrapper uses that JVM.
+An optional Maven cache can be configured for your host; no drive letter is required.
 
 ```powershell
-$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
-$env:MAVEN_USER_HOME = 'D:\MavenRepository'
+.\mvnw.cmd -version
 $env:TEMP = Join-Path $PWD 'tmp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
 
 python -B -m unittest discover -s scripts/demo -p 'test_*.py' -v
-python scripts/ci/checks.py verify -- '-Dmaven.repo.local=D:\MavenRepository'
+python scripts/ci/checks.py verify
 if ($LASTEXITCODE -ne 0) { throw 'Build verification failed' }
 
 python scripts/demo/demo.py --java "$env:JAVA_HOME\bin\java.exe"
@@ -218,25 +220,25 @@ the application to bypass a failure.
 - **Audit assertion failure:** investigate the specific run's application/database
   observations. Do not lower required audit floors or treat missing audit as success.
 
-## Limits and future frontend capabilities
+## Limits and browser integration
 
 There is no general HTTP endpoint for querying security, ingestion, metadata-access,
 byte-read or custody-operation audit tables. The custody endpoint exposes custody
 events, not those audit tables. Adding an authorized audit-query API is separate
 backend work; the demo does not invent one. There is no identity-management HTTP API,
-membership removal API, report export or frontend in this change.
+membership removal API or report export. The HTTP lifecycle harness itself has no UI.
 
-The future React client can use the existing identity/CSRF inspection, case creation
-and discovery, additive membership grants, raw evidence upload, READY metadata
-pagination/detail, integrity verification, verified download and versioned custody
-request/resolution/history APIs. Cross-origin CORS, production TLS, credential UX and
-identity administration need an explicit design; this loopback demo does not supply
-them. Secure cookies are disabled only in this isolated loopback HTTP child process.
+The React client integrates identity/CSRF, cases, membership grants, raw upload,
+READY metadata, verification and download. Versioned custody APIs remain backend
+only. Production TLS/edge hosting and identity lifecycle administration still need
+deployment work. Secure cookies are disabled only in this isolated loopback HTTP
+child process; real browser acceptance keeps them enabled over HTTPS.
 
 READY and VERIFIED are different claims. Integrity checks are time-specific; metadata
 access does not read bytes. Audit rows are append-only under runtime privileges,
 not independent tamper evidence against a privileged database or host operator.
-Operational recovery remains future work. Existing regression tests cover transfer
+Startup ingestion recovery exists; coordinated disaster recovery and key recovery
+remain operational limitations. Existing regression tests cover transfer
 rejection, cancellation, expiry and concurrency; the demo exercises successful handover.
 
 ## Executed acceptance

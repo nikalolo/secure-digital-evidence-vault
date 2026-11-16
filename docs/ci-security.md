@@ -61,22 +61,28 @@ python3 scripts/ci/checks.py dependencies
 python3 scripts/ci/checks.py secrets
 ```
 
-Windows PowerShell, using the established optional local D: cache:
+Windows PowerShell, with `JAVA_HOME` set to JDK 21:
 
 ```powershell
-$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
-$env:MAVEN_USER_HOME = 'D:\MavenRepository'
+.\mvnw.cmd -version
 python -m unittest discover -s scripts/ci -p 'test_*.py' -v
-python scripts/ci/checks.py verify -- '-Dmaven.repo.local=D:\MavenRepository'
-python scripts/ci/checks.py dependencies -- '-Dmaven.repo.local=D:\MavenRepository'
+python scripts/ci/checks.py verify
+python scripts/ci/checks.py dependencies
 python scripts/ci/checks.py secrets
 ```
 
-Run local checks sequentially: `clean` removes `target`, including earlier reports. Application tests require no persistent local database or `.env`. On this Windows development host the account-only storage ACL requires running Maven as the host account, outside the alternate sandbox identity. Do not loosen ACL validation to accommodate a different identity. Ensure Docker Desktop storage stays on the configured D: drive before creating containers locally.
+Run local checks sequentially: `clean` removes `target`, including earlier reports.
+Application tests require no persistent database or `.env`. Windows account-only
+storage ACLs require running Maven as the directory owner, outside an alternate
+sandbox identity. Do not loosen ACL validation. An optional host Maven cache may
+be selected separately; ensure Docker has space on your chosen storage drive.
 
 Scanner-using checks must also run sequentially because the installer refreshes the cached executable; simultaneous local invocations can hit a Windows executable-file lock. The existing hosted jobs have separate workspaces. To run only the real merge regression from the repository root, use `python -m unittest discover -s scripts/ci -p test_checks.py -k merge_only -v` (use `python3` on Linux).
 
-For direct Maven diagnosis use `sh mvnw clean verify` on Linux or `.\mvnw.cmd '-Dmaven.repo.local=D:\MavenRepository' clean verify` on this Windows host. `test` and `package` alone do not execute Failsafe integration tests. `python scripts/ci/checks.py reports` checks existing XML without running tests; it is diagnostic only and does not establish a fresh successful lifecycle.
+For direct Maven diagnosis use `sh mvnw clean verify` on Linux or
+`.\mvnw.cmd clean verify` on Windows. `test` and `package` alone do not execute
+Failsafe integration tests. `python scripts/ci/checks.py reports` checks existing
+XML without executing tests; it does not establish a fresh successful lifecycle.
 
 ## Reading failures without exposing sensitive output
 
