@@ -134,3 +134,45 @@ No Java behavior, migrations, dependencies, deployment workflows, evidence crypt
 or storage implementation are changed. Production deployment, identity directory,
 automatic expiry, exceptional reassignment and provenance/correction workflows
 remain outside this integration. Independent security review remains required.
+
+### Executed evidence (2026-12-16)
+
+All 99 Node tests and 124 desktop/mobile Chrome browser tests passed. Typecheck,
+lint and the frontend report gate also passed; their console output was not retained.
+All 35 report-gate and 11 demo regressions passed. The Node and browser runs used
+the code later committed as `a3f2932`. The later commit changed only acceptance
+scripts, their Python regressions and `docs/frontend.md`; `npm test` runs none of
+the acceptance scripts.
+
+Real HTTPS/Chrome/Spring Boot/PostgreSQL acceptance exited zero with a freshly
+source-built executable: revision `a3f2932cf4d5bd6a8fa53bdb71d69acd483bcee1`,
+SHA-256 `5b21ccbf6840dbdfab003fc44605459fbc2c07bf3d9b7623907315ee949b820a`. The
+frontend and acceptance files it ran are identical to commit `3b2e561`. The browser
+run took 113.8 s in total, 37.9 s of it in custody stages. The native authentication
+monitor passed its zero-native-challenge checks and tolerated 4 page-cancelled
+interceptions. The
+backend log has exactly three ERROR lines, all from deliberate fault injection: one
+verification read-audit failure and two custody audit-rollback failures. The owned
+container was removed and runtime secrets were not saved. The sanitized
+`browser.log` and `backend-provenance.json` are in the ignored, private directory
+`tmp/vault-frontend-auth-fko9vcsk/`.
+
+Earlier attempts failed and were corrected without weakening any security control or
+changing backend behavior:
+
+- The native authentication monitor treated a request the page cancelled while it
+  was paused as a monitor failure. It now tolerates only Chrome's exact
+  "Invalid InterceptionId" rejection for continued requests, counts it and still
+  fails on any other error (`a3f2932`).
+- The competing accept/cancel check received 403 for the accept and 200 for the
+  cancel. Both users shared one cookie jar, so the most likely cause is one
+  bootstrap invalidating the other's session-backed CSRF token. Each competing user
+  now has its own browser context, as two real browsers would (`3b2e561`).
+- One run stopped about 183 s after the backend served its first request, consistent
+  with the former 180 s
+  harness deadline. The deadline is now 300 s with a 360 s outer timeout. Fixed
+  step identifiers, race status codes, a deadline marker and per-stage timings are
+  whitelisted into `browser.log` (`3b2e561`).
+
+Not rerun for this evidence: the full Java verify suite, production build, npm audit,
+secret scanning and hosted CI.
