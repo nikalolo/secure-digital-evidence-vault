@@ -43,6 +43,24 @@ class AcceptanceProvenanceTests(unittest.TestCase):
             with self.assertRaises(DemoFailure):
                 self.build(values, result)
 
+    def test_custody_failure_report_discards_private_process_output(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            result = subprocess.CompletedProcess([], 1, stdout='synthetic private key', stderr='Real browser authentication acceptance failed at custody audit rollback; synthetic private credential')
+            with self.assertRaises(DemoFailure):
+                frontend_auth.record_browser_result(result, root)
+            self.assertEqual((root / 'browser.log').read_text(), 'FAIL: browser acceptance at custody audit rollback\n')
+
+    def test_custody_invariant_diagnostics_accept_only_six_binary_flags(self):
+        prefix = 'Custody invariant flags (events,denial,conflict,byte-audit,original-rows,ciphertext): '
+        for flags in ('111100', '111100 private', '11110', '222222'):
+            with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+                result = subprocess.CompletedProcess([], 1, stdout='private output', stderr=prefix + flags + '\nprivate credential')
+                with self.assertRaises(DemoFailure):
+                    frontend_auth.record_browser_result(result, Path(directory))
+                self.assertEqual(output.getvalue(), 'FAIL: custody invariant flags (events,denial,conflict,byte-audit,original-rows,ciphertext): ' + flags + '\n' if flags == '111100' else '')
+                self.assertEqual((Path(directory) / 'browser.log').read_text(), 'FAIL: browser acceptance at unknown\n')
+
     def test_verification_failure_report_discards_private_process_output(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             root = Path(directory)

@@ -4,8 +4,9 @@
 
 The browser integrates HTTPS authentication, case creation/discovery/details,
 additive membership grants, READY evidence metadata, raw upload, verified download,
-and explicit integrity verification. Custody remains a disconnected preview;
-its backend APIs exist, but the browser and local proxy do not expose them.
+explicit integrity verification, and chain-of-custody history and transfers.
+The [custody guide](frontend-custody.md) describes pagination, backend authorization,
+receipt-only deadline visibility and explicit retries after uncertain acknowledgements.
 The dashboard has no live statistics.
 
 For current commands, see [runtime and installation](#runtime-and-installation),
@@ -589,13 +590,13 @@ development has no TLS-validation bypass. Tests use the **Google Chrome** channe
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of fifty-four named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 78 named
+fail-closed CI check requiring each of sixty-two named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 94 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
-Focused browser tests are
-forbidden locally and in CI. Missing, duplicate, skipped, failed or incomplete
+Tests marked `test.only` are forbidden locally and in CI. A filtered run cannot
+satisfy the complete report gate. Missing, duplicate, skipped, failed or incomplete
 results are rejected; raw reports are not uploaded. Browser
 checks run at 1440x1000 and 390x844, cover every route with axe WCAG A/AA checks,
 direct entry/reload, breadcrumbs, history, keyboard focus, mobile dialog behavior,
@@ -620,7 +621,7 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/cases/:caseId/evidence` | Connected case-scoped metadata listing with opaque cursor navigation |
 | `/cases/:caseId/evidence/upload` | Connected case-scoped raw upload with explicit same-key retry |
 | `/cases/:caseId/evidence/:evidenceId` | Connected acquisition metadata, explicit download and verification; no inline preview |
-| `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
+| `/cases/:caseId/evidence/:evidenceId/custody` | Connected custody history and explicit transfer operations |
 | `/security` | Static security information and limitations |
 | Any unmatched route | Not-found page |
 
@@ -644,7 +645,8 @@ request cancellation, safe errors and fresh-CSRF request infrastructure.
 password immediately on submission (including failures), and never places it in
 React state. Errors have an alert role and receive keyboard focus.
 `src/features/Page.tsx` holds page framing and previews and delegates connected
-case screens to `src/cases/`. `src/components/States.tsx` provides loading,
+case screens to `src/cases/` and evidence/custody screens to `src/evidence/`.
+`src/components/States.tsx` provides loading,
 empty, error, and unavailable components. Case states reflect actual requests.
 
 CSS variables in `src/styles/tokens.css` define dark surfaces, readable text, blue
@@ -668,15 +670,19 @@ only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
 `/api/cases/{UUID}/evidence/{UUID}`, `/api/cases/{UUID}/evidence/{UUID}/download`
 and `/actuator/health`, plus exact `POST /api/cases`,
 `POST /api/cases/{UUID}/memberships`, `POST /api/cases/{UUID}/evidence`
-and `POST /api/cases/{UUID}/evidence/{UUID}/verify`. Only evidence list
-pagination supports the canonical queries described above; other query variants
-are rejected.
+and `POST /api/cases/{UUID}/evidence/{UUID}/verify`. Custody additionally permits
+exact `GET /api/cases/{UUID}/evidence/{UUID}/custody`,
+`POST /api/cases/{UUID}/evidence/{UUID}/custody/requests` and
+`POST /api/cases/{UUID}/evidence/{UUID}/custody/requests/{UUID}/{action}`,
+where action is exactly `accept`, `reject`, `cancel` or `expire`.
+Only evidence-list pagination and custody history's single canonical safe-integer
+`after` parameter support queries; other query variants are rejected.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
 business routes beyond case creation/discovery/details, membership grants,
-evidence metadata GETs, raw evidence upload, download and verification.
-Custody and unsupported commands remain denied.
+evidence metadata GETs, raw evidence upload, download, verification and custody.
+Unsupported commands, aliases and query variants remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -787,7 +793,12 @@ with the same key, and checks one acquisition, conflict/CSRF/size/role denials,
 SHA-256, encrypted file format/size, success/denial audit counts and original
 upstream Basic challenges. Later stages additionally exercise real investigator/
 analyst downloads, all five integrity observations, audit failure, authorization
-denials, and unchanged originals. No custody workflow endpoint is invoked.
+denials, and unchanged originals. Stage 5 additionally checks browser custody
+request/accept/reject/cancel/explicit expiry, bounded history pages and latest-tail
+reads, competing transitions, authorization denials, lost acknowledgements and
+exact retries, required-audit rollback, unchanged originals and no byte access for
+the custody target. Expiry and long-history fixtures are confined to the owned
+disposable database. See [custody validation details](frontend-custody.md#validation).
 The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.

@@ -62,11 +62,17 @@ def record_browser_result(result, runtime):
                  "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
                  "evidence upload", "evidence upload boundaries", "evidence upload persistence", "evidence download acquisition", "evidence download authorized", "evidence download denials", "evidence download interruption",
                  "evidence verification authorized", "evidence verification denials", "evidence verification challenge", "evidence verification interruption and audit", "evidence verification fault observations",
+                 "custody acquisition", "custody transitions", "custody acknowledgement retries", "custody authorization", "custody audit rollback", "custody history and originals",
+                 "custody history first page", "custody history pagination", "custody originals",
+                 "custody authentication monitor",
                  "case authentication challenge", "case native authentication challenge", "case authentication monitor",
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
     summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
     (runtime / "browser.log").write_text(summary, encoding="utf-8")
+    custody_flags = re.search(r"^Custody invariant flags \(events,denial,conflict,byte-audit,original-rows,ciphertext\): ([01]{6})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and custody_flags:
+        print("FAIL: custody invariant flags (events,denial,conflict,byte-audit,original-rows,ciphertext): " + custody_flags[1], flush=True)
     mismatch = re.search(r"^Creation status mismatch: expected ([1-5][0-9]{2}), received ([1-5][0-9]{2})$", result.stderr, re.MULTILINE)
     if result.returncode != 0 and mismatch:
         print(f"FAIL: creation HTTP status expected {mismatch[1]}, received {mismatch[2]}", flush=True)
@@ -197,7 +203,7 @@ def run(jar, java, build=False):
                                  "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve()),
                                  "evidenceKey": app_env["VAULT_EVIDENCE_KEY_BASE64"]}), timeout=240)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, verification outcomes/roles/CSRF/revocation/immutable originals/required audit, and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, verification outcomes/roles/CSRF/revocation/immutable originals/required audit, upload/replay/conflict/hash/encrypted persistence/audit, custody transitions/explicit expiry/pagination/conflicts/exact retries/required audit/unchanged originals/no byte access, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

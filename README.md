@@ -14,7 +14,7 @@ transfer responsibility, and a matching digest does not establish source authent
 | Acquisition | Bounded raw upload, SHA-256, AES-256-GCM, idempotent READY replay, initial custody | Upload and explicit same-attempt retry; no preview |
 | Discovery | READY-only metadata, case-scoped keyset pagination, access auditing | Connected list/details and cursor navigation |
 | Read and verify | Authenticated download and independent integrity observation, required read auditing | Explicit download and Verify Integrity controls |
-| Custody | Request, accept, reject, cancel, explicit expiry, sequenced history | Disconnected preview; no custody API integration |
+| Custody | Request, accept, reject, cancel, explicit expiry, sequenced history | Paginated history and explicit transfer commands with confirmed outcomes and exact-attempt retry |
 
 READY means acquisition publication committed; it is not a current integrity check.
 
@@ -98,7 +98,9 @@ One pending transfer is permitted per evidence item. Only the named recipient ca
 accept; rejection, requester cancellation, and an explicit expiry operation retain
 the current custodian. The deadline is 24 hours, with no background expiry worker.
 Expected versions, per-evidence row locks, and unique sequences serialize competing
-commands. Custody does not grant byte access. The browser does not yet invoke these APIs.
+commands. Custody does not grant byte access. The [browser custody workflow](docs/frontend-custody.md)
+integrates these APIs; deadline visibility requires a matching backend receipt, and
+ambiguous acknowledgements require reconciliation or explicit same-attempt retry.
 
 Flyway migrations [V1](src/main/resources/db/migration/V1__initialize_schema.sql)
 through V8 define the schema,
@@ -210,7 +212,7 @@ a killed JVM can leave a container. Do not use broad Docker prune or delete volu
 
 ## Excluded from this MVP
 
-Custody browser integration, reports/forensic exports, evidence annotations and
+Reports/forensic exports, evidence annotations and
 collection-provenance forms, identity lifecycle/admin UI, membership removal API,
 exceptional custody reassignment, automatic transfer expiry, retention/legal hold,
 large-file streaming, key rotation/recovery, independent audit checkpoints,

@@ -112,5 +112,5 @@ test('download handoff failure cleans URL and role restrictions preserve proxy b
     else { await expect(button(page)).toHaveCount(0); await expect(page.getByText('ADMIN and AUDITOR have no byte access.', { exact: false })).toBeVisible() }
   }
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) expect((await request.fetch(api + '/download', { method })).status()).toBe(404)
-  for (const suffix of ['/download/', '/download?x=1', '/verify', '/custody']) expect((await request.get(api + suffix)).status()).toBe(404)
+  for (const suffix of ['/download/', '/download?x=1', '/verify', '/custody?after=-2']) expect((await request.get(api + suffix)).status()).toBe(404)
 })

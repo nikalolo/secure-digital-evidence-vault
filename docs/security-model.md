@@ -1,5 +1,14 @@
 # Security Model
 
+Stage 5 connects [browser custody](frontend-custody.md) to the existing backend:
+strict bounded schemas, exact HTTPS proxy routes, explicit Basic, fresh session
+CSRF for each command, one mutation lock, account/route cancellation and explicit
+same-attempt retries after uncertain acknowledgements. History is paginated and
+audited without polling; inconsistent latest observations disable mutations.
+Controls are hints, never authorization grants. Deadlines require matching backend
+receipts and are unavailable from history after reload. Custody establishes no
+physical possession or legal admissibility, and does not grant evidence-byte access.
+
 Stage 4C adds the [frontend download workflow](frontend-download.md): exact authenticated GET, bounded response validation, temporary attachment handoff and account/route isolation. Existing backend investigator/analyst authorization, integrity checks and read auditing are unchanged. Exported files are outside vault access controls; browser handoff proves no durable receipt. Earlier stage-specific UI descriptions below are historical.
 
 ## Status and assets

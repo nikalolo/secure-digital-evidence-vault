@@ -7,6 +7,7 @@ import { checkEvidenceDiscovery } from './evidence.mjs'
 import { checkEvidenceDownload } from './download.mjs'
 import { checkEvidenceVerification } from './verify.mjs'
 import { checkEvidenceUpload } from './upload.mjs'
+import { checkCustody } from './custody.mjs'
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk
@@ -471,6 +472,10 @@ try {
   const verificationPaths = await checkEvidenceVerification({ page, context, accounts, container, storage: fixture.storage, evidenceKey: fixture.evidenceKey,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
     basic, login, signOut, navigate, setStage: value => { stage = value } })
+  const custodyPaths = await checkCustody({ page, context, accounts, container, storage: fixture.storage,
+    caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
+    basic, login, signOut, navigate, setStage: value => { stage = value } })
+  stage = 'custody authentication monitor'
   await protocol.send('Fetch.disable')
   require(nativeChallenges === 0 && !monitorFailed)
   stage = 'local sign-out'
@@ -487,7 +492,7 @@ try {
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
-  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path) || downloadPaths.has(path) || verificationPaths.has(path)))
+  require(paths.every(path => ['/api/auth/me', '/api/auth/csrf', '/api/cases', `/api${casePath}`, `/api/cases/${missingId}`, membershipPath, `/api/cases/${initialCaseId}`].includes(path) || evidencePaths.has(path) || downloadPaths.has(path) || verificationPaths.has(path) || custodyPaths.has(path)))
   await context.close()
 } catch {
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)

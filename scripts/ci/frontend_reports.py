@@ -142,6 +142,37 @@ EXPECTED_NODE_TESTS |= frozenset({("verify.test.ts", 'verification header timeou
 EXPECTED_NODE_TESTS |= frozenset({("proxy.test.ts", 'verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression')})
 
 
+CUSTODY_TITLES = (
+    'custody keyboard request and cancellation preserve authoritative history and accessibility',
+    'custody recipient acceptance rejection and explicit expiration use original request facts',
+    'custody bounded history pagination and latest tail never fetch every page',
+    'custody changing versions and invalid history disable mutations without polling',
+    'custody ambiguous acknowledgements retry exact commands even after refresh failure',
+    'custody roles validation denials malformed success and CSRF fail without transitions',
+    'custody account navigation late 401 duplicate clicks and body timeout remain isolated',
+    'custody real HTTPS proxy rejects unsupported methods queries encodings and authority',
+)
+EXPECTED_TESTS |= frozenset(('custody.spec.ts', (), title, project) for title in CUSTODY_TITLES for project in REQUIRED_PROJECTS)
+EXPECTED_NODE_TESTS |= frozenset(('custody.test.ts', title) for title in (
+    'custody history strict mixed schema UUID null action timestamp and sequence validation',
+    'custody transfer strict schema retains original request facts and validates bounds',
+    'custody history permits actual 100 event maximum above 4 KiB within scoped 512 KiB bound',
+    'custody history rejects oversized truncated encoded malformed and unscoped JSON',
+    'custody latest tail uses at most two reads and changing versions disable commands',
+    'custody mutation bodies use fresh CSRF and original receipt facts for every outcome',
+    'custody request replay accepts terminal receipts without inventing current custody',
+    'custody lost acknowledgement retries exact immutable command with a fresh token',
+    'custody shared synchronous mutation lock prevents competing and duplicate submissions',
+    'custody role and observed actor controls never substitute for backend authorization',
+    'custody rejected and malformed acknowledgements expose no diagnostics and never retry',
+    'custody stale headers and late 401 cannot affect navigation or a different account',
+    'custody CSRF failure and scope changes prevent POST dispatch',
+    'custody bounded history body cancellation rejects stale EOF and clears readers',
+    'custody timeout is uncertain and command and CSRF bounds remain 4 KiB',
+))
+EXPECTED_NODE_TESTS |= frozenset({('proxy.test.ts', 'custody proxy permits exact history and commands with narrowly scoped challenge suppression')})
+
+
 def check_node_report(root: ET.Element) -> None:
     require(root.tag == 'testsuites' and not root.attrib)
     require(not root.text or root.text.isspace())

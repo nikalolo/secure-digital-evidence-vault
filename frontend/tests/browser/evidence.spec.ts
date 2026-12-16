@@ -238,7 +238,7 @@ test('evidence concealed cross-case denials and real proxy boundaries keep byte 
     if (path === apiPath && method === 'POST') continue // Stage 4B's exact upload route.
     expect((await request.fetch(path, { method })).status()).toBe(404)
   }
-  for (const path of [`${apiPath}/${id}/download?x=1`, `${apiPath}/${id}/verify`, `${apiPath}/${id}/custody`, `${apiPath}?limit=101`, `${apiPath}?limit=50&limit=50`, `${apiPath}?cursor=`, `${apiPath}/${id}?limit=50`]) {
+  for (const path of [`${apiPath}/${id}/download?x=1`, `${apiPath}/${id}/verify`, `${apiPath}/${id}/custody?after=-2`, `${apiPath}?limit=101`, `${apiPath}?limit=50&limit=50`, `${apiPath}?cursor=`, `${apiPath}/${id}?limit=50`]) {
     expect((await request.get(path)).status()).toBe(404)
   }
   await expect(page.locator('main img, main iframe, main object, input[type=file], a[download]')).toHaveCount(0)
