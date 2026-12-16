@@ -935,24 +935,32 @@ results do not establish Firefox, Safari, hosted Linux CI or production hosting
 behavior. Direct API browsing and later cookie-bearing 401 challenges may still
 invoke browser-managed Basic UI/cache behavior; local sign-out cannot control it.
 
-## Temporary minimatch override
+## Former minimatch override (removed 2026-12-16)
 
-`package.json` globally overrides minimatch to **11.0.1** to address
-[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-Three parent-scoped overrides caused npm 11.19.1 to retain invalid nested 10.2.6
-copies despite recognizing the replacement requirement. One shared override removed
-both copies without deleting the lockfile or dependency directory. This behavior is
-consistent with [npm issue #10137](https://github.com/npm/cli/issues/10137), though
-that report is not an identical reproduction.
+`package.json` previously overrode minimatch to **11.0.1** for
+[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), because
+npm 11.19.1 retained nested vulnerable 10.2.6 copies under parent-scoped overrides
+(consistent with [npm issue #10137](https://github.com/npm/cli/issues/10137)).
 
-Successful verification used Node 24.22.0, npm 11.19.1, ESLint 10.14.0,
-@eslint/config-array 0.23.5, typescript-eslint and
-@typescript-eslint/typescript-estree 8.72.2, and minimatch 11.0.1. Typecheck, lint,
-build, browser/accessibility tests and audit passed. The override crosses consumers'
-declared major-version ranges; reconsider it whenever these tools are upgraded.
-Remove it when upstream ranges resolve to patched minimatch versions without an
-override, then verify the lockfile/tree, audit and frontend checks again. Do not
-remove it solely because the npm resolution issue is fixed.
+New advisories then failed the unfiltered `npm audit` CI step: cross-spawn 7.0.0-7.1.0
+([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m),
+[GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh),
+[GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)) and
+minimatch 7.4.0-11.0.7
+([GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), both
+reached only through the lint toolchain. The override's removal condition was met by
+upstream ranges, not by an npm fix: ESLint 10.17.0 and @eslint/config-array 0.23.7
+declare minimatch `^11.0.5` and @typescript-eslint/typescript-estree 8.76.0 declares
+`^11.0.1`.
+
+The override was removed and the lockfile updated within the existing `package.json`
+ranges: ESLint 10.17.0, @eslint/config-array 0.23.7, typescript-eslint and
+@typescript-eslint/* 8.76.0, a single minimatch 11.0.13 and cross-spawn 7.1.2, with
+related transitive updates (ignore, brace-expansion, eslint-scope); esrecurse and
+@types/esrecurse were dropped. With Node 24.22.0 and npm 11.19.1,
+`npm ci`, `npm audit` (0 vulnerabilities), typecheck, lint, build, all Node and
+browser tests and the report gate passed. The audit step remains unfiltered.
 
 ## Before business integration
 
