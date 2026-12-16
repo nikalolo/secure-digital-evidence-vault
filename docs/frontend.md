@@ -585,7 +585,7 @@ authentication-client/proxy tests followed by Playwright checks against a local
 HTTPS server it starts and stops itself. Leave port 5173 free before testing.
 The test harness requires OpenSSL (Git for Windows' bundled executable or `openssl`
 on PATH). It generates a one-day self-signed test certificate under ignored `tmp/`.
-Only the isolated automated test context ignores its trust error; interactive
+Only the isolated automated test contexts ignore its trust error; interactive
 development has no TLS-validation bypass. Tests use the **Google Chrome** channel; Chrome
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary

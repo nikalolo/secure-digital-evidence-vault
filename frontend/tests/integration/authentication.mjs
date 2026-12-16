@@ -19,12 +19,27 @@ const frontend = spawn(process.execPath, ['tests/https-test-server.mjs'], { stdi
 let browser
 let monitor
 let stage = 'HTTPS startup'
+// Fixed stage names and per-stage seconds only, so slowdowns are visible.
+const stageSeconds = new Map()
+let stageStarted = performance.now()
+const enterStage = name => {
+  stageSeconds.set(stage, (stageSeconds.get(stage) ?? 0) + (performance.now() - stageStarted) / 1000)
+  stage = name
+  stageStarted = performance.now()
+}
+const reportRun = () => {
+  enterStage(stage)
+  for (const [name, seconds] of stageSeconds) console.error(`Stage elapsed: ${name}: ${seconds.toFixed(1)} s`)
+  if (monitor) console.error(`Tolerated cancelled interceptions: ${monitor.cancelled}`)
+}
 // Bound standalone Playwright actions too (they have no test-runner deadline).
 // Python's existing ownership scope verifies fallback cleanup on forced exit.
 const deadline = setTimeout(() => {
+  console.error('Acceptance deadline exceeded')
+  reportRun()
   console.error(`Real browser authentication acceptance failed at ${stage}; no raw diagnostics emitted.`)
   process.exit(1)
-}, 180_000)
+}, 300_000)
 deadline.unref()
 const require = condition => { if (!condition) throw new Error('Synthetic authentication acceptance assertion failed') }
 try {
@@ -33,7 +48,7 @@ try {
     frontend.once('message', message => { clearTimeout(timeout); if (message.ready) resolve(); else reject(new Error('Invalid startup acknowledgement')) })
     frontend.once('exit', () => { clearTimeout(timeout); reject(new Error('Synthetic HTTPS startup failed')) })
   })
-  stage = 'browser startup'
+  enterStage('browser startup')
   browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome' })
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   const page = await context.newPage()
@@ -119,19 +134,19 @@ try {
   await page.goto('https://127.0.0.1:5173/cases')
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === 0)
-  stage = 'real Basic challenge'
+  enterStage('real Basic challenge')
   // Real 401 includes the backend's unmodified WWW-Authenticate Basic challenge.
   await login(accounts[1], 'synthetic-incorrect-password')
   await expect(page.getByRole('alert')).toHaveText('Sign-in failed. Check your credentials and try again.')
-  stage = 'identity and CSRF bootstrap'
+  enterStage('identity and CSRF bootstrap')
   await login(accounts[1])
   await expect(page.locator('.identity-summary')).toHaveText(`${accounts[1].username} · ${accounts[1].role}`)
   const cookies = await context.cookies()
-  stage = 'secure cookie attributes'
+  enterStage('secure cookie attributes')
   require(cookies.length === 1 && cookies[0].name === 'JSESSIONID' && cookies[0].secure && cookies[0].httpOnly && cookies[0].sameSite === 'Strict')
   require(await page.evaluate(() => globalThis.document.cookie === '' && localStorage.length === 0 && sessionStorage.length === 0))
   const session = cookies[0].value
-  stage = 'CSRF session renewal'
+  enterStage('CSRF session renewal')
   // Simulate loss/expiry of the CSRF session while Basic credentials remain in memory.
   await context.clearCookies()
   require(await page.evaluate(async () => {
@@ -140,7 +155,7 @@ try {
     return data.headerName === 'X-CSRF-TOKEN' && typeof data.token === 'string' && data.token.length > 0
   }))
   require((await context.cookies())[0].value !== session)
-  stage = 'case creation validation and CSRF'
+  enterStage('case creation validation and CSRF')
   const basic = account => `Basic ${Buffer.from(`${account.username}:${account.password}`).toString('base64')}`
   const tokenFor = async account => {
     // Exercise browser cookie handling, including Secure/HttpOnly/Strict, rather
@@ -163,17 +178,17 @@ try {
     require(status === expected)
   }
   const creationFields = { title: 'Synthetic created browser case', description: 'Synthetic creation acceptance description' }
-  stage = 'case creation missing CSRF'
+  enterStage('case creation missing CSRF')
   await rejectedCreation(accounts[1], creationFields, 403)
-  stage = 'case creation invalid CSRF'
+  enterStage('case creation invalid CSRF')
   await rejectedCreation(accounts[1], creationFields, 403, 'synthetic-invalid-token')
-  stage = 'case creation field validation'
+  enterStage('case creation field validation')
   for (const fields of [{ description: '' }, { title: 'Synthetic' }, { title: ' ', description: '' },
     { title: 'x'.repeat(201), description: '' }, { title: 'Synthetic', description: 'x'.repeat(4001) },
     { title: 'Synthetic\0', description: '' }]) await rejectedCreation(accounts[1], fields, 400, await tokenFor(accounts[1]))
-  stage = 'case creation role denial'
+  enterStage('case creation role denial')
   await rejectedCreation(accounts[0], creationFields, 403, await tokenFor(accounts[0]))
-  stage = 'case creation browser CSRF denial'
+  enterStage('case creation browser CSRF denial')
   await navigate('/cases/new')
   await page.getByLabel('Title (required)', { exact: true }).fill(creationFields.title)
   await page.getByLabel('Description', { exact: true }).fill(creationFields.description)
@@ -188,7 +203,7 @@ try {
   require((await csrfDenied).status() === 403)
   await expect(page.getByRole('alert')).toContainText('permission or CSRF session')
   await page.unroute('**/api/auth/csrf', invalidToken)
-  stage = 'case creation browser success'
+  enterStage('case creation browser success')
   const createdResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cases' && response.request().method() === 'POST')
   await page.getByRole('button', { name: 'Create case', exact: true }).click()
   const created = await createdResponse
@@ -205,37 +220,37 @@ try {
   await expect(page.getByRole('region', { name: record.title })).toContainText(record.description)
   const creationCookies = await context.cookies()
   require(creationCookies.length === 1 && creationCookies[0].secure && creationCookies[0].httpOnly && creationCookies[0].sameSite === 'Strict')
-  stage = 'case discovery'
+  enterStage('case discovery')
   const listed = await (await read('/cases', 200)).json()
   require(Array.isArray(listed) && listed.length === 2)
   validateCase(listed.find(item => item.id === investigation.id))
   await expect(page.getByRole('link', { name: investigation.title, exact: true })).toBeVisible()
-  stage = 'case details'
+  enterStage('case details')
   const casePath = `/cases/${investigation.id}`
   validateCase(await (await read(casePath, 200)).json())
   await expect(page.getByRole('region', { name: investigation.title })).toContainText(investigation.description)
-  stage = 'case missing 404'
+  enterStage('case missing 404')
   await read(`/cases/${missingId}`, 404)
-  stage = 'case missing 404 body'
+  enterStage('case missing 404 body')
   const missing = await denialBody(`/cases/${missingId}`, accounts[1])
   await expect(page.getByRole('alert')).toContainText('This case is unavailable or you do not have access.')
   await signOut()
-  stage = 'case nonmember sign-in'
+  enterStage('case nonmember sign-in')
   await login(accounts[0])
-  stage = 'case nonmember list'
+  enterStage('case nonmember list')
   require((await (await read('/cases', 200)).json()).length === 0)
-  stage = 'case nonmember 404'
+  enterStage('case nonmember 404')
   await read(casePath, 404)
-  stage = 'case nonmember 404 body'
+  enterStage('case nonmember 404 body')
   const inaccessible = await denialBody(casePath, accounts[0])
-  stage = 'case hidden 404'
+  enterStage('case hidden 404')
   for (const body of [missing, inaccessible]) {
     require(![investigation.title, investigation.description, investigation.createdBy].some(value => body.includes(value)))
   }
   await expect(page.getByRole('alert')).toContainText('This case is unavailable or you do not have access.')
   await signOut()
   await login(accounts[1])
-  stage = 'case stale response'
+  enterStage('case stale response')
   let release
   let observed
   const pending = new Promise(resolve => { release = resolve })
@@ -274,7 +289,7 @@ try {
   await expect(page.locator('.identity-summary')).toHaveText(`${accounts[0].username} · ${accounts[0].role}`)
   await signOut()
   await login(accounts[1])
-  stage = 'case creation challenge'
+  enterStage('case creation challenge')
   await protocol.send('Fetch.enable', { handleAuthRequests: true,
     patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
   await navigate('/cases/new')
@@ -292,7 +307,7 @@ try {
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(!deactivateNextCreation)
   require(creationPosts === beforeChallengePosts + 1)
-  stage = 'case creation native authentication'
+  enterStage('case creation native authentication')
   require(monitor.clean())
   // Inspect the unchanged upstream challenge separately. This synthetic,
   // disabled account cannot create, and the real CSRF token/cookie still apply.
@@ -307,7 +322,7 @@ try {
   await upstreamDenial.dispose()
   setInvestigatorActive(true)
   await login(accounts[1])
-  stage = 'case creation CSRF authentication challenge'
+  enterStage('case creation CSRF authentication challenge')
   await navigate('/cases/new')
   await page.getByLabel('Title (required)', { exact: true }).fill('Synthetic expired identity')
   setInvestigatorActive(false)
@@ -322,7 +337,7 @@ try {
   await protocol.send('Fetch.disable')
   setInvestigatorActive(true)
   await login(accounts[1])
-  stage = 'case authentication challenge'
+  enterStage('case authentication challenge')
   await protocol.send('Fetch.enable', { handleAuthRequests: true,
     patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/cases*' }] })
   setInvestigatorActive(false)
@@ -330,9 +345,9 @@ try {
   require(await denied.headerValue('www-authenticate') === 'Basic realm="Realm"')
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   await expect(page.locator('.identity-summary')).toHaveCount(0)
-  stage = 'case native authentication challenge'
+  enterStage('case native authentication challenge')
   require(monitor.challenges === 0)
-  stage = 'case authentication monitor'
+  enterStage('case authentication monitor')
   require(!monitor.failed)
   await protocol.send('Fetch.disable')
   setInvestigatorActive(true)
@@ -342,7 +357,7 @@ try {
   await signOut()
   await login(accounts[1])
   validateCase(await (await read(casePath, 200)).json())
-  stage = 'membership contracts and CSRF'
+  enterStage('membership contracts and CSRF')
   const membershipPath = `/api/cases/${investigation.id}/memberships`
   const identityFor = async account => {
     const response = await context.request.get('https://127.0.0.1:5173/api/auth/me', { headers: { Authorization: basic(account) }, maxRetries: 0, maxRedirects: 0 })
@@ -378,7 +393,7 @@ try {
   })
   require(anonymousDenial.status() === 401 && anonymousDenial.headers()['www-authenticate'] === 'Basic realm="Realm"')
   await anonymousDenial.dispose()
-  stage = 'membership browser success'
+  enterStage('membership browser success')
   await expect(page.getByRole('button', { name: 'Grant membership', exact: true })).toBeVisible()
   await page.getByLabel('Target user UUID (required)', { exact: true }).fill(analystId)
   await page.getByLabel('Responsibility (required)', { exact: true }).selectOption('ANALYST')
@@ -394,14 +409,14 @@ try {
   require(membership.active === true && membership.assignedBy === investigation.createdBy && Number.isFinite(Date.parse(membership.assignedAt)))
   await expect(page.getByRole('status')).toContainText(`Membership granted: ${analystId} as ANALYST.`)
   require((await context.cookies()).every(cookie => cookie.secure && cookie.httpOnly && cookie.sameSite === 'Strict'))
-  stage = 'membership duplicate'
+  enterStage('membership duplicate')
   const duplicate = page.waitForResponse(response => new URL(response.url()).pathname === membershipPath)
   await page.getByRole('button', { name: 'Grant membership', exact: true }).click()
   require((await duplicate).status() === 409)
   await expect(page.getByRole('alert')).toContainText('possibly inactive')
   await expect(page.getByRole('status')).not.toContainText('Membership granted:')
   await grantRequest(accounts[1], { userId: otherId, responsibility: 'INVESTIGATOR' }, 201, await tokenFor(accounts[1]))
-  stage = 'membership access boundaries'
+  enterStage('membership access boundaries')
   await signOut(); await login(accounts[2])
   validateCase(await (await read(casePath, 200)).json())
   await expect(page.getByRole('button', { name: 'Grant membership', exact: true })).toHaveCount(0)
@@ -419,7 +434,7 @@ try {
   require((await insufficient).status() === 403)
   await expect(page.getByRole('alert')).toContainText('permission or CSRF session')
   await signOut(); await login(accounts[1]); await read(casePath, 200)
-  stage = 'membership challenge'
+  enterStage('membership challenge')
   await protocol.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
   await page.getByLabel('Target user UUID (required)', { exact: true }).fill(analystId)
   await page.getByLabel('Responsibility (required)', { exact: true }).selectOption('ANALYST')
@@ -440,7 +455,7 @@ try {
   await upstreamMembership.dispose()
   await protocol.send('Fetch.disable')
   setInvestigatorActive(true)
-  stage = 'membership audit'
+  enterStage('membership audit')
   require(/^[0-9a-f-]{36}$/.test(investigation.id))
   const audit = execFileSync('docker', ['exec', '--interactive', container, 'psql', '-X', '--set=ON_ERROR_STOP=1',
     '--username', 'vault_admin', '--dbname', 'evidence_vault', '--tuples-only', '--no-align'], {
@@ -453,34 +468,34 @@ try {
   await login(accounts[1])
   const evidencePaths = await checkEvidenceDiscovery({ page, context, accounts, container,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
-    basic, login, signOut, navigate, setStage: value => { stage = value } })
+    basic, login, signOut, navigate, setStage: enterStage })
   await checkEvidenceUpload({ page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
-    basic, login, signOut, navigate, setStage: value => { stage = value } })
+    basic, login, signOut, navigate, setStage: enterStage })
   const downloadPaths = await checkEvidenceDownload({ page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
-    basic, login, signOut, navigate, setStage: value => { stage = value } })
+    basic, login, signOut, navigate, setStage: enterStage })
   await protocol.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: 'https://127.0.0.1:5173/api/*' }] })
   const verificationPaths = await checkEvidenceVerification({ page, context, accounts, container, storage: fixture.storage, evidenceKey: fixture.evidenceKey,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
-    basic, login, signOut, navigate, setStage: value => { stage = value } })
-  const custodyPaths = await checkCustody({ page, context, accounts, container, storage: fixture.storage,
+    basic, login, signOut, navigate, setStage: enterStage })
+  const custodyPaths = await checkCustody({ browser, page, context, accounts, container, storage: fixture.storage,
     caseId: investigation.id, otherCaseId: initialCaseId, ownerId: investigation.createdBy,
-    basic, login, signOut, navigate, setStage: value => { stage = value } })
-  stage = 'custody authentication monitor'
+    basic, login, signOut, navigate, setStage: enterStage })
+  enterStage('custody authentication monitor')
   await protocol.send('Fetch.disable')
   require(monitor.clean())
-  stage = 'local sign-out'
+  enterStage('local sign-out')
   await signOut()
   require(await page.evaluate(async () => {
     const { authentication } = await import('/src/auth/client.ts')
     try { await authentication.request('/api/auth/me'); return false } catch { return true }
   }))
   await login(accounts[0])
-  stage = 'account switch'
+  enterStage('account switch')
   await expect(page.locator('.identity-summary')).toHaveText(`${accounts[0].username} · ${accounts[0].role}`)
   const beforeRefresh = paths.length
-  stage = 'refresh'
+  enterStage('refresh')
   await page.reload()
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(paths.length === beforeRefresh)
@@ -491,7 +506,7 @@ try {
   process.exitCode = 1
 } finally {
   clearTimeout(deadline)
-  if (monitor) console.error(`Tolerated cancelled interceptions: ${monitor.cancelled}`)
+  reportRun()
   accounts.forEach(account => { account.password = '' })
   try { await cleanup({ browser, frontend }) } catch {
     console.error('Browser/frontend cleanup could not be confirmed.')

@@ -5,14 +5,14 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect } from '@playwright/test'
 
-export async function checkCustody({ page, context, accounts, container, storage, caseId, otherCaseId, ownerId, basic, login, signOut, navigate, setStage }) {
+export async function checkCustody({ browser, page, context, accounts, container, storage, caseId, otherCaseId, ownerId, basic, login, signOut, navigate, setStage }) {
   const require = value => { if (!value) throw new Error('Synthetic custody assertion failed') }
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
   require([caseId, otherCaseId, ownerId].every(value => uuid.test(value)) && /^[0-9a-f]{64}$/.test(container) && resolve(storage) === storage)
   const sql = input => execFileSync('docker', ['exec', '--interactive', container, 'psql', '-X', '--set=ON_ERROR_STOP=1', '--username', 'vault_admin', '--dbname', 'evidence_vault', '--tuples-only', '--no-align'], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, windowsHide: true }).trim()
   const base = 'https://127.0.0.1:5173', paths = new Set()
-  const tokenFor = async account => {
-    const response = await context.request.get(base + '/api/auth/csrf', { headers: { Authorization: basic(account) }, maxRetries: 0, maxRedirects: 0 })
+  const tokenFor = async (account, client = context.request) => {
+    const response = await client.get(base + '/api/auth/csrf', { headers: { Authorization: basic(account) }, maxRetries: 0, maxRedirects: 0 })
     require(response.status() === 200); const value = await response.json(); await response.dispose(); require(value.headerName === 'X-CSRF-TOKEN'); return value.token
   }
   const read = async (account, path, expected = 200) => {
@@ -108,32 +108,50 @@ export async function checkCustody({ page, context, accounts, container, storage
   const accepted = await retryAccept; require(accepted.status() === 200 && JSON.stringify(accepted.request().postDataJSON()) === JSON.stringify(originalCommand))
   await confirmed(10, ownerId, 'ACCEPTED')
   require(sql(`SELECT count(*) FROM vault.custody_event WHERE transfer_id='${transfer}';`) === '2')
-  const post = async (account, path, body, expected, csrf = true) => {
+  const post = async (account, path, body, expected, csrf = true, client = context.request) => {
     paths.add(path)
-    const token = csrf === true ? await tokenFor(account) : csrf
-    const response = await context.request.post(base + path, { headers: { Authorization: basic(account), ...(token ? { 'X-CSRF-TOKEN': token } : {}) }, data: body, maxRetries: 0, maxRedirects: 0 })
+    const token = csrf === true ? await tokenFor(account, client) : csrf
+    const response = await client.post(base + path, { headers: { Authorization: basic(account), ...(token ? { 'X-CSRF-TOKEN': token } : {}) }, data: body, maxRetries: 0, maxRedirects: 0 })
     const status = response.status(); await response.dispose()
     if (expected !== undefined) require(status === expected)
     return status
   }
   const command = (version, reason = 'Synthetic denied request') => ({ requestId: randomUUID(), recipientId: analystId, expectedVersion: version, reason })
   setStage('custody authorization')
-  for (const account of [accounts[0], accounts[4], accounts[5]]) await post(account, requests, command(10), 404)
-  await post(accounts[2], requests, command(10), 404)
-  await post(accounts[1], requests, { ...command(10), recipientId: otherId }, 403, false)
-  await post(accounts[1], requests, command(10), 403, 'synthetic-invalid')
-  await post(accounts[1], `/api/cases/${otherCaseId}/evidence/${item.id}/custody/requests`, command(10), 404)
-  await open(accounts[4], 10); await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0)
-  await open(accounts[1], 10); await submit('request', 'Synthetic competing request', analystId); await confirmed(11, ownerId, 'PENDING')
-  const competing = pendingId(); require(uuid.test(competing))
-  await post(accounts[3], requests + '/' + competing + '/accept', { expectedVersion: 11, reason: 'Wrong recipient' }, 404)
-  // Separate authenticated CSRF bootstraps precede each competing HTTP operation.
-  const outcomes = await Promise.all([
-    post(accounts[2], requests + '/' + competing + '/accept', { expectedVersion: 11, reason: 'Synthetic competing accept' }),
-    post(accounts[1], requests + '/' + competing + '/cancel', { expectedVersion: 11, reason: 'Synthetic competing cancel' }),
-  ])
-  require(outcomes.sort().join(',') === '200,409')
-  const afterRace = await read(accounts[1], root); require(afterRace.version === 12)
+  // Fixed step ids only: failures name the step, never response data.
+  let step = 'custody-authz-00', afterRace
+  try {
+    for (const [index, account] of [accounts[0], accounts[4], accounts[5]].entries()) {
+      step = 'custody-authz-0' + (index + 1); await post(account, requests, command(10), 404)
+    }
+    step = 'custody-authz-04'; await post(accounts[2], requests, command(10), 404)
+    step = 'custody-authz-05'; await post(accounts[1], requests, { ...command(10), recipientId: otherId }, 403, false)
+    step = 'custody-authz-06'; await post(accounts[1], requests, command(10), 403, 'synthetic-invalid')
+    step = 'custody-authz-07'; await post(accounts[1], `/api/cases/${otherCaseId}/evidence/${item.id}/custody/requests`, command(10), 404)
+    step = 'custody-authz-08'; await open(accounts[4], 10); await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0)
+    step = 'custody-authz-09'; await open(accounts[1], 10); await submit('request', 'Synthetic competing request', analystId); await confirmed(11, ownerId, 'PENDING')
+    step = 'custody-authz-10'; const competing = pendingId(); require(uuid.test(competing))
+    step = 'custody-authz-11'; await post(accounts[3], requests + '/' + competing + '/accept', { expectedVersion: 11, reason: 'Wrong recipient' }, 404)
+    // Each competing user gets its own cookie jar, session and CSRF token, as two
+    // real browsers would; a shared jar let one bootstrap invalidate the other.
+    // Same TLS settings as the shared context (ephemeral self-signed test certificate).
+    step = 'custody-authz-12'
+    const racers = await Promise.all([0, 1].map(() => browser.newContext({ ignoreHTTPSErrors: true })))
+    let outcomes
+    try {
+      outcomes = (await Promise.allSettled([
+        post(accounts[2], requests + '/' + competing + '/accept', { expectedVersion: 11, reason: 'Synthetic competing accept' }, undefined, true, racers[0].request),
+        post(accounts[1], requests + '/' + competing + '/cancel', { expectedVersion: 11, reason: 'Synthetic competing cancel' }, undefined, true, racers[1].request),
+      ])).map(outcome => outcome.status === 'fulfilled' ? outcome.value : 0)
+    } finally { await Promise.all(racers.map(racer => racer.close())) }
+    // accept,cancel order; 000 means no response (e.g. CSRF bootstrap failed).
+    if ([...outcomes].sort().join(',') !== '200,409') console.error('Custody race statuses: ' + outcomes.map(code => String(code).padStart(3, '0')).join(','))
+    require([...outcomes].sort().join(',') === '200,409')
+    step = 'custody-authz-13'; afterRace = await read(accounts[1], root); require(afterRace.version === 12)
+  } catch (error) {
+    console.error('Custody assertion failed: custody authorization/' + step)
+    throw error
+  }
   const currentAccount = afterRace.custodianId === ownerId ? accounts[1] : accounts[2]
   const currentId = afterRace.custodianId, nextId = currentId === ownerId ? analystId : ownerId
   setStage('custody audit rollback')
