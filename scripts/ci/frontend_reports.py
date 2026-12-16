@@ -171,6 +171,13 @@ EXPECTED_NODE_TESTS |= frozenset(('custody.test.ts', title) for title in (
     'custody timeout is uncertain and command and CSRF bounds remain 4 KiB',
 ))
 EXPECTED_NODE_TESTS |= frozenset({('proxy.test.ts', 'custody proxy permits exact history and commands with narrowly scoped challenge suppression')})
+EXPECTED_NODE_TESTS |= frozenset(('auth-monitor.test.ts', title) for title in (
+    'page-cancelled interception is counted without failing the monitor',
+    'any other continue error fails the monitor, including near-miss messages',
+    'native challenges are counted, cancelled and fail the monitor',
+    'challenge cancellation errors stay strict even with the tolerated message',
+    'paused hook runs before continuing and its failure fails the monitor',
+))
 
 
 def check_node_report(root: ET.Element) -> None:

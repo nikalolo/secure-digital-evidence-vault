@@ -8,6 +8,7 @@ import { checkEvidenceDownload } from './download.mjs'
 import { checkEvidenceVerification } from './verify.mjs'
 import { checkEvidenceUpload } from './upload.mjs'
 import { checkCustody } from './custody.mjs'
+import { createAuthMonitor } from './auth-monitor.mjs'
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk
@@ -16,6 +17,7 @@ const { accounts, case: investigation, missingId, container } = fixture
 const initialCaseId = investigation.id
 const frontend = spawn(process.execPath, ['tests/https-test-server.mjs'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
 let browser
+let monitor
 let stage = 'HTTPS startup'
 // Bound standalone Playwright actions too (they have no test-runner deadline).
 // Python's existing ownership scope verifies fallback cleanup on forced exit.
@@ -37,28 +39,18 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
   page.setDefaultNavigationTimeout(15_000)
-  // Observe and cancel any native HTTP-auth interaction so a regression fails
-  // instead of hanging unattended. Successful acceptance requires zero events.
   const protocol = await context.newCDPSession(page)
-  let nativeChallenges = 0
-  let monitorFailed = false
   let deactivateNextCreation = false
   let deactivateNextMembership = false
-  protocol.on('Fetch.requestPaused', event => {
+  monitor = createAuthMonitor(protocol, event => {
     if (deactivateNextCreation && event.request.method === 'POST' && new URL(event.request.url).pathname === '/api/cases') {
       deactivateNextCreation = false
-      try { setInvestigatorActive(false) } catch { monitorFailed = true }
+      setInvestigatorActive(false)
     }
     if (deactivateNextMembership && event.request.method === 'POST' && new URL(event.request.url).pathname.endsWith('/memberships')) {
       deactivateNextMembership = false
-      try { setInvestigatorActive(false) } catch { monitorFailed = true }
+      setInvestigatorActive(false)
     }
-    void protocol.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => { monitorFailed = true })
-  })
-  protocol.on('Fetch.authRequired', event => {
-    nativeChallenges++
-    void protocol.send('Fetch.continueWithAuth', { requestId: event.requestId,
-      authChallengeResponse: { response: 'CancelAuth' } }).catch(() => { monitorFailed = true })
   })
   const paths = []
   let creationPosts = 0
@@ -301,7 +293,7 @@ try {
   require(!deactivateNextCreation)
   require(creationPosts === beforeChallengePosts + 1)
   stage = 'case creation native authentication'
-  require(nativeChallenges === 0 && !monitorFailed)
+  require(monitor.clean())
   // Inspect the unchanged upstream challenge separately. This synthetic,
   // disabled account cannot create, and the real CSRF token/cookie still apply.
   const csrf = await (await freshTokenResponse).json()
@@ -326,7 +318,7 @@ try {
   require(bootstrap.status() === 401 && await bootstrap.headerValue('www-authenticate') === null)
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   require(creationPosts === postCount)
-  require(nativeChallenges === 0 && !monitorFailed)
+  require(monitor.clean())
   await protocol.send('Fetch.disable')
   setInvestigatorActive(true)
   await login(accounts[1])
@@ -339,9 +331,9 @@ try {
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
   await expect(page.locator('.identity-summary')).toHaveCount(0)
   stage = 'case native authentication challenge'
-  require(nativeChallenges === 0)
+  require(monitor.challenges === 0)
   stage = 'case authentication monitor'
-  require(!monitorFailed)
+  require(!monitor.failed)
   await protocol.send('Fetch.disable')
   setInvestigatorActive(true)
   await login(accounts[0])
@@ -438,7 +430,7 @@ try {
   const challenged = await challenge
   require(challenged.status() === 401 && await challenged.headerValue('www-authenticate') === null)
   await expect(page).toHaveURL('https://127.0.0.1:5173/login')
-  require(!deactivateNextMembership && nativeChallenges === 0 && !monitorFailed)
+  require(!deactivateNextMembership && monitor.clean())
   const csrfForChallenge = await (await membershipToken).json()
   const challengeCookie = (await context.cookies()).find(cookie => cookie.name === 'JSESSIONID')
   const upstreamMembership = await context.request.post('http://127.0.0.1:8080' + membershipPath, {
@@ -477,7 +469,7 @@ try {
     basic, login, signOut, navigate, setStage: value => { stage = value } })
   stage = 'custody authentication monitor'
   await protocol.send('Fetch.disable')
-  require(nativeChallenges === 0 && !monitorFailed)
+  require(monitor.clean())
   stage = 'local sign-out'
   await signOut()
   require(await page.evaluate(async () => {
@@ -499,6 +491,7 @@ try {
   process.exitCode = 1
 } finally {
   clearTimeout(deadline)
+  if (monitor) console.error(`Tolerated cancelled interceptions: ${monitor.cancelled}`)
   accounts.forEach(account => { account.password = '' })
   try { await cleanup({ browser, frontend }) } catch {
     console.error('Browser/frontend cleanup could not be confirmed.')

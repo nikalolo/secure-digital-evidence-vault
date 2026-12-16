@@ -61,6 +61,18 @@ class AcceptanceProvenanceTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), 'FAIL: custody invariant flags (events,denial,conflict,byte-audit,original-rows,ciphertext): ' + flags + '\n' if flags == '111100' else '')
                 self.assertEqual((Path(directory) / 'browser.log').read_text(), 'FAIL: browser acceptance at unknown\n')
 
+    def test_tolerated_interception_count_is_recorded_only_in_exact_form(self):
+        for code, line, recorded in ((0, 'Tolerated cancelled interceptions: 3', '3'), (1, 'Tolerated cancelled interceptions: 0', '0'),
+                                     (0, 'Tolerated cancelled interceptions: 3 private', None), (0, 'Tolerated cancelled interceptions: -1', None),
+                                     (0, 'Tolerated cancelled interceptions: 1234567', None)):
+            with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+                root = Path(directory)
+                result = subprocess.CompletedProcess([], code, stdout='private output', stderr=line + '\nprivate credential')
+                with self.assertRaises(DemoFailure) if code else contextlib.nullcontext():
+                    frontend_auth.record_browser_result(result, root)
+                summary = 'PASS: browser acceptance and owned process cleanup\n' if code == 0 else 'FAIL: browser acceptance at unknown\n'
+                self.assertEqual((root / 'browser.log').read_text(), summary + (f'Tolerated cancelled interceptions: {recorded}\n' if recorded else ''))
+
     def test_verification_failure_report_discards_private_process_output(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             root = Path(directory)

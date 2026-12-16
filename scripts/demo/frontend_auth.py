@@ -69,6 +69,9 @@ def record_browser_result(result, runtime):
                  "local sign-out", "account switch", "refresh")
                  if f"failed at {stage};" in result.stderr), "unknown")
     summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
+    tolerated = re.search(r"^Tolerated cancelled interceptions: ([0-9]{1,6})$", result.stderr, re.MULTILINE)
+    if tolerated:
+        summary += f"Tolerated cancelled interceptions: {int(tolerated[1])}\n"
     (runtime / "browser.log").write_text(summary, encoding="utf-8")
     custody_flags = re.search(r"^Custody invariant flags \(events,denial,conflict,byte-audit,original-rows,ciphertext\): ([01]{6})$", result.stderr, re.MULTILINE)
     if result.returncode != 0 and custody_flags:

@@ -121,6 +121,13 @@ NODE_TITLES['custody.test.ts'] = (
     'custody timeout is uncertain and command and CSRF bounds remain 4 KiB',
 )
 NODE_TITLES['proxy.test.ts'] += ('custody proxy permits exact history and commands with narrowly scoped challenge suppression',)
+NODE_TITLES['auth-monitor.test.ts'] = (
+    'page-cancelled interception is counted without failing the monitor',
+    'any other continue error fails the monitor, including near-miss messages',
+    'native challenges are counted, cancelled and fail the monitor',
+    'challenge cancellation errors stay strict even with the tolerated message',
+    'paused hook runs before continuing and its failure fails the monitor',
+)
 
 
 def node_report(prefix='/fixture/frontend/tests/'):
