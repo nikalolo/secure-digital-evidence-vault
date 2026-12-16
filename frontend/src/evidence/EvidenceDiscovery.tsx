@@ -42,6 +42,7 @@ export function EvidenceDiscovery({ caseId, evidenceId }: { caseId?: string; evi
       <Link className="button" to={`/cases/${caseId}`}>Return to case</Link>
       <Link className="button" to={`/cases/${caseId}/evidence/upload`}>Upload evidence</Link>
       {evidenceId !== undefined && <Link className="button" to={`/cases/${caseId}/evidence`}>Return to evidence list</Link>}
+      {evidenceId !== undefined && <Link className="button" to={`/cases/${caseId}/evidence/${evidenceId}/custody`}>Chain of custody</Link>}
     </nav>
     <p className="notice">Acquisition metadata. READY means published, not verified integrity. The SHA-256 is the recorded acquisition digest. Authorized investigators and analysts can explicitly download from details. Previews are unavailable.</p>
     {current === null ? <LoadingState title="Loading evidence metadata">Checking current case access.</LoadingState> : current.status === 'error' ? <>

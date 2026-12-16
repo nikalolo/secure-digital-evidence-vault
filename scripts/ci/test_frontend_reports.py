@@ -93,6 +93,43 @@ NODE_TITLES["verify.test.ts"] += ('verification header timeouts and CSRF network
 NODE_TITLES["proxy.test.ts"] += ('verification proxy allows only canonical POST and cookie-bearing Basic 401 suppression',)
 
 
+CUSTODY_TITLES = (
+    'custody keyboard request and cancellation preserve authoritative history and accessibility',
+    'custody recipient acceptance rejection and explicit expiration use original request facts',
+    'custody bounded history pagination and latest tail never fetch every page',
+    'custody changing versions and invalid history disable mutations without polling',
+    'custody ambiguous acknowledgements retry exact commands even after refresh failure',
+    'custody roles validation denials malformed success and CSRF fail without transitions',
+    'custody account navigation late 401 duplicate clicks and body timeout remain isolated',
+    'custody real HTTPS proxy rejects unsupported methods queries encodings and authority',
+)
+NODE_TITLES['custody.test.ts'] = (
+    'custody history strict mixed schema UUID null action timestamp and sequence validation',
+    'custody transfer strict schema retains original request facts and validates bounds',
+    'custody history permits actual 100 event maximum above 4 KiB within scoped 512 KiB bound',
+    'custody history rejects oversized truncated encoded malformed and unscoped JSON',
+    'custody latest tail uses at most two reads and changing versions disable commands',
+    'custody mutation bodies use fresh CSRF and original receipt facts for every outcome',
+    'custody request replay accepts terminal receipts without inventing current custody',
+    'custody lost acknowledgement retries exact immutable command with a fresh token',
+    'custody shared synchronous mutation lock prevents competing and duplicate submissions',
+    'custody role and observed actor controls never substitute for backend authorization',
+    'custody rejected and malformed acknowledgements expose no diagnostics and never retry',
+    'custody stale headers and late 401 cannot affect navigation or a different account',
+    'custody CSRF failure and scope changes prevent POST dispatch',
+    'custody bounded history body cancellation rejects stale EOF and clears readers',
+    'custody timeout is uncertain and command and CSRF bounds remain 4 KiB',
+)
+NODE_TITLES['proxy.test.ts'] += ('custody proxy permits exact history and commands with narrowly scoped challenge suppression',)
+NODE_TITLES['auth-monitor.test.ts'] = (
+    'page-cancelled interception is counted without failing the monitor',
+    'any other continue error fails the monitor, including near-miss messages',
+    'native challenges are counted, cancelled and fail the monitor',
+    'challenge cancellation errors stay strict even with the tolerated message',
+    'paused hook runs before continuing and its failure fails the monitor',
+)
+
+
 def node_report(prefix='/fixture/frontend/tests/'):
     root = ET.Element('testsuites')
     for file, titles in NODE_TITLES.items():
@@ -150,7 +187,7 @@ def valid_report():
                 } for name in ("desktop", "mobile")],
             } for title in TITLES],
         }],
-        "stats": {"expected": 108, "skipped": 0, "unexpected": 0, "flaky": 0},
+        "stats": {"expected": 124, "skipped": 0, "unexpected": 0, "flaky": 0},
         "errors": [],
     }
     authentication = {'title': 'authentication.spec.ts', 'file': 'authentication.spec.ts', 'specs': []}
@@ -219,6 +256,14 @@ def valid_report():
         spec.update(title=title, file='verify.spec.ts')
         verification['specs'].append(spec)
     report['suites'].append(verification)
+    custody = copy.deepcopy(verification)
+    custody.update(title='custody.spec.ts', file='custody.spec.ts')
+    custody['specs'] = []
+    for title in CUSTODY_TITLES:
+        spec = copy.deepcopy(verification['specs'][0])
+        spec.update(title=title, file='custody.spec.ts')
+        custody['specs'].append(spec)
+    report['suites'].append(custody)
     return report
 
 
@@ -243,6 +288,37 @@ class FrontendReportsTests(unittest.TestCase):
 
     def first_test(self):
         return self.report["suites"][0]["specs"][0]["tests"][0]
+
+    def test_every_custody_browser_identity_rejects_missing_duplicate_skip_and_retry(self):
+        for index in range(len(CUSTODY_TITLES)):
+            for project in range(2):
+                for variant in ('missing', 'duplicate', 'skipped', 'retry'):
+                    self.report = valid_report()
+                    spec = next(s for s in self.report['suites'] if s['file'] == 'custody.spec.ts')['specs'][index]
+                    if variant == 'missing':
+                        del spec['tests'][project]
+                    elif variant == 'duplicate':
+                        spec['tests'].append(copy.deepcopy(spec['tests'][project]))
+                    elif variant == 'retry':
+                        spec['tests'][project]['results'][0]['retry'] = 1
+                    else:
+                        spec['tests'][project]['results'][0]['status'] = 'skipped'
+                    self.reject()
+
+    def test_every_custody_node_identity_rejects_missing_duplicate_and_skip(self):
+        identities = [('custody.test.ts', title) for title in NODE_TITLES['custody.test.ts']]
+        identities.append(('proxy.test.ts', 'custody proxy permits exact history and commands with narrowly scoped challenge suppression'))
+        for file, title in identities:
+            for variant in ('missing', 'duplicate', 'skipped'):
+                root = node_report()
+                case = next(c for c in root if c.get('name') == title and c.get('file', '').endswith('/' + file))
+                if variant == 'missing':
+                    root.remove(case)
+                elif variant == 'duplicate':
+                    root.append(copy.deepcopy(case))
+                else:
+                    ET.SubElement(case, 'skipped')
+                self.reject_node(root)
 
     def test_every_verification_browser_identity_rejects_missing_duplicate_and_skipped(self):
         for index in range(len(VERIFICATION_TITLES)):

@@ -6,12 +6,34 @@ import { isAllowedLocalRequest } from '../config/local-boundary.ts'
 const c = '00000000-0000-0000-0000-000000000001'
 const e = '00000000-0000-0000-0000-000000000002'
 
+test('custody proxy permits exact history and commands with narrowly scoped challenge suppression', () => {
+  const root = `/api/cases/${c}/evidence/${e}/custody`
+  for (const suffix of ['', '?after=-1', '?after=0', '?after=100', '?after=9007199254740991']) {
+    assert.equal(isAllowedBackendRequest('GET', root + suffix), true)
+    assert.equal(suppressNativeChallenge('GET', root + suffix, 'Basic synthetic', 401), false)
+    for (const method of ['POST', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']) assert.equal(isAllowedBackendRequest(method, root + suffix), false)
+  }
+  for (const suffix of ['/requests', ...['accept', 'reject', 'cancel', 'expire'].map(action => `/requests/${c}/${action}`)]) {
+    assert.equal(isAllowedBackendRequest('POST', root + suffix), true)
+    assert.equal(suppressNativeChallenge('POST', root + suffix, 'Basic synthetic', 401), true)
+    for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']) assert.equal(isAllowedBackendRequest(method, root + suffix), false)
+    for (const extra of ['/', '?', '?after=0', '\n']) assert.equal(isAllowedBackendRequest('POST', root + suffix + extra), false)
+    assert.equal(suppressNativeChallenge('POST', root + suffix, 'Bearer synthetic', 401), false)
+    assert.equal(suppressNativeChallenge('POST', root + suffix, 'Basic synthetic', 403), false)
+  }
+  for (const suffix of ['/', '?', '?after=-2', '?after=01', '?after=+1', '?after=1.0', '?after=9007199254740992', '?after=0&after=1', '?after=0&x=1', '?after=%31', '/requests/' + c, '/requests/' + c + '/take', '/requests/invalid/accept']) {
+    for (const method of ['GET', 'POST']) assert.equal(isAllowedBackendRequest(method, root + suffix), false, suffix)
+  }
+  assert.equal(isAllowedBackendRequest('GET', root.replace('/custody', '/%63ustody')), false)
+  assert.equal(isAllowedBackendRequest('POST', root.replace(e, 'invalid') + '/requests'), false)
+})
+
 test('download proxy permits only canonical UUID GET without suppressing authentication challenges', () => {
   const path = `/api/cases/${c}/evidence/${e}/download`
   assert.equal(isAllowedBackendRequest('GET', path), true)
   assert.equal(suppressNativeChallenge('GET', path, 'Basic synthetic', 401), false)
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'get', undefined]) assert.equal(isAllowedBackendRequest(method, path), false)
-  for (const target of [path + '/', path + '?', path + '?x=1', path + '\n', path.replace('/download', '/%64ownload'), path.replace(c, 'invalid'), path.replace(e, 'invalid'), path.replace('/download', '/verify'), path.replace('/download', '/custody')]) {
+  for (const target of [path + '/', path + '?', path + '?x=1', path + '\n', path.replace('/download', '/%64ownload'), path.replace(c, 'invalid'), path.replace(e, 'invalid'), path.replace('/download', '/verify'), path.replace('/download', '/custody/')]) {
     assert.equal(isAllowedBackendRequest('GET', target), false)
   }
 })
@@ -80,7 +102,7 @@ test('unsupported, malformed, and external targets are denied', () => {
     `/api/cases/${c}/memberships/`, `/api/cases/${c}/memberships?x=1`, `/api/cases/${c}/memberships\n`,
     `/api/cases/${c}/memberships/extra`, `/api/cases/${c}/memberships/${e}`, `/api/cases/${c}/evidence/${e}/verify/`,
     `/api/cases/${c}/evidence/`, `/api/cases/${c}/evidence/${e}?x=1`,
-    `/api/cases/${c}/evidence/${e}/download?x=1`, `/api/cases/${c}/evidence/${e}/custody`,
+    `/api/cases/${c}/evidence/${e}/download?x=1`, `/api/cases/${c}/evidence/${e}/custody?after=-2`,
     '/api/cases?limit=100', '/api/cases?', `/api/cases/${c}?page=2`, '/api/cases/',
     '/api/auth/me?extra=1', '/api/cases#fragment', '/actuator/health?extra=1',
     '/api/cases\n', `/api/cases/${c}\n`, '/api/auth/me\n', '/api/cases\t',
@@ -102,7 +124,7 @@ test('evidence proxy allows only metadata GETs and bounded canonical pagination 
     }
     for (const suffix of ['/', '?', '?limit=0', '?limit=101', '?limit=050', '?limit=-1', '?cursor=', '?cursor=x=',
       '?cursor=' + 'x'.repeat(201), '?limit=50&limit=50', '?limit=50&cursor=x&extra=1', '?cursor=x&limit=50',
-      '?cursor=x%0a', '?cursor=x\n', '?limit=50#x', `/${e}/download?x=1`, `/${e}/verify`, `/${e}/custody`, `/${e}?limit=50`]) {
+      '?cursor=x%0a', '?cursor=x\n', '?limit=50#x', `/${e}/download?x=1`, `/${e}/verify`, `/${e}/custody?after=-2`, `/${e}?limit=50`]) {
       assert.equal(isAllowedBackendRequest('GET', path + suffix), false, suffix)
     }
   }
