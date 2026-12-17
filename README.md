@@ -185,7 +185,7 @@ Use `npm` on other shells. See [frontend setup and tests](docs/frontend.md).
 
 The [reproducibility record](docs/reproducibility.md) distinguishes commands
 executed for this documentation review from inspected steps and prior test reports.
-Testcontainers' Ryuk is disabled; normal JUnit teardown stops its database, while
+Testcontainers' Ryuk is disabled; a JVM shutdown hook removes its database, while
 a killed JVM can leave a container. Do not use broad Docker prune or delete volumes.
 
 ## Security assumptions and known limitations

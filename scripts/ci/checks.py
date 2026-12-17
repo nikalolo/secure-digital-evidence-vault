@@ -17,11 +17,19 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 # Baseline coverage floors: increasing coverage needs no change; reductions require review.
 SUITES = {
-    "config.SecurityConfigurationTests": ("surefire", 4),
+    "config.SecurityConfigurationTests": ("surefire", 6),
     "evidence.EvidenceCryptoTests": ("surefire", 8),
     "evidence.PrivateEvidenceStorageTests": ("surefire", 7),
     "evidence.CustodyServiceTests": ("surefire", 5),
-    "EvidenceVaultApplicationIT": ("failsafe", 148),
+    "EvidenceVaultApplicationIT": ("failsafe", 7),
+    "AuthenticationIT": ("failsafe", 14),
+    "CaseAccessIT": ("failsafe", 13),
+    "IdentityProvisioningIT": ("failsafe", 2),
+    "EvidenceIngestionIT": ("failsafe", 24),
+    "EvidenceReadIT": ("failsafe", 25),
+    "CustodyIT": ("failsafe", 26),
+    "MembershipConcurrencyIT": ("failsafe", 19),
+    "EvidenceMetadataIT": ("failsafe", 31),
 }
 PREFIX = "io.github.secureevidence.vault."
 TOOLS = {
