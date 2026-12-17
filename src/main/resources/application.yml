@@ -14,12 +14,6 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate.default_schema: vault
   flyway:
     url: ${DB_URL}
     user: ${DB_MIGRATION_USERNAME}

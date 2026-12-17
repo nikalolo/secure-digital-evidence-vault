@@ -40,7 +40,7 @@ Do not weaken storage ACLs to accommodate it.
 the host. The [bootstrap SQL](../docker/postgres/init.sql) creates separate
 migration/runtime roles and a migration-owned `vault` schema. Normal startup
 applies Flyway V1–V8 using the migration role. Application JDBC uses the restricted
-runtime role; Hibernate is configured for validation rather than schema creation.
+runtime role and does not create or change the schema.
 
 The following PowerShell setup keeps passwords in the launching process. Use
 three distinct generated passwords from a password manager; do not type secrets

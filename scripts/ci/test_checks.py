@@ -41,7 +41,7 @@ class ReportTests(unittest.TestCase):
         lines, passed = checks.reports(self.target)
         self.assertTrue(passed)
         # literal on purpose: changing a floor must also be a visible change here
-        self.assertEqual(187, sum(count for _, count in checks.SUITES.values()))
+        self.assertEqual(194, sum(count for _, count in checks.SUITES.values()))
         for name, (_, count) in checks.SUITES.items():
             self.assertIn(f"| {name} | {count} | 0 | 0 | 0 |", lines)
 
