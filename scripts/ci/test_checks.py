@@ -96,6 +96,14 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("secret-canary", "\n".join(lines))
         self.assertIn("testMethod: failure", "\n".join(lines))
 
+    def test_formatting_failure_names_the_fix(self):
+        (self.target.parent / "logs").mkdir()
+        (self.target.parent / "logs/maven-verify.log").write_text("Run 'mvn spotless:apply' to fix secret-canary")
+        with patch.object(checks, "ROOT", self.target.parent), patch.object(checks, "run", return_value=1), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(1, checks.verify([]))
+        self.assertIn("formatting check failed", output.getvalue())
+        self.assertNotIn("secret-canary", output.getvalue())
+
     def test_maven_failure_cannot_be_hidden_by_passing_reports(self):
         (self.target.parent / "logs").mkdir()
         (self.target.parent / "logs/maven-verify.log").write_text("Could not resolve secret-canary")

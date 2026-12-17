@@ -1,5 +1,14 @@
 package io.github.secureevidence.vault.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -17,24 +26,17 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @WebMvcTest(SecurityConfigurationTests.HealthStub.class)
-@Import({SecurityConfiguration.class, SecurityConfigurationTests.HealthStub.class, SecurityConfigurationTests.EmptyUsers.class})
+@Import({
+    SecurityConfiguration.class,
+    SecurityConfigurationTests.HealthStub.class,
+    SecurityConfigurationTests.EmptyUsers.class
+})
 class SecurityConfigurationTests {
 
-    @Autowired
-    private MockMvc mvc;
+    @Autowired private MockMvc mvc;
 
-    @Autowired
-    private UserDetailsService users;
+    @Autowired private UserDetailsService users;
 
     @Test
     void aggregateHealthGetIsPublicAndHasSecurityHeaders() throws Exception {
@@ -45,7 +47,8 @@ class SecurityConfigurationTests {
 
     @Test
     void otherRoutesAreDeniedEvenForAnAdministrator() throws Exception {
-        for (String path : new String[]{"/", "/evidence", "/actuator/env", "/actuator/health/db"}) {
+        for (String path :
+                new String[] {"/", "/evidence", "/actuator/env", "/actuator/health/db"}) {
             mvc.perform(get(path)).andExpect(status().isForbidden());
             mvc.perform(get(path).with(user("administrator").roles("ADMIN")))
                     .andExpect(status().isForbidden());
@@ -55,7 +58,10 @@ class SecurityConfigurationTests {
     @Test
     void unsafeHealthRequestIsDeniedEvenWithCsrfTokenAndAuthenticatedUser() throws Exception {
         mvc.perform(post("/actuator/health")).andExpect(status().isForbidden());
-        mvc.perform(post("/actuator/health").with(csrf()).with(user("administrator").roles("ADMIN")))
+        mvc.perform(
+                        post("/actuator/health")
+                                .with(csrf())
+                                .with(user("administrator").roles("ADMIN")))
                 .andExpect(status().isForbidden());
     }
 
@@ -66,13 +72,23 @@ class SecurityConfigurationTests {
     }
 
     private static final Authentication USER =
-            UsernamePasswordAuthenticationToken.authenticated("user", null, AuthorityUtils.NO_AUTHORITIES);
+            UsernamePasswordAuthenticationToken.authenticated(
+                    "user", null, AuthorityUtils.NO_AUTHORITIES);
 
     @Test
     void csrfTokenIsStoredOnlyForAuthenticatedRequests() {
-        var anonymous = new AnonymousAuthenticationToken("key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+        var anonymous =
+                new AnonymousAuthenticationToken(
+                        "key",
+                        "anonymousUser",
+                        AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
         assertThat(anonymous.isAuthenticated()).isTrue();
-        for (var authentication : new Authentication[]{null, UsernamePasswordAuthenticationToken.unauthenticated("user", "password"), anonymous}) {
+        for (var authentication :
+                new Authentication[] {
+                    null,
+                    UsernamePasswordAuthenticationToken.unauthenticated("user", "password"),
+                    anonymous
+                }) {
             var request = new MockHttpServletRequest();
             saveGeneratedToken(request, authentication);
             assertThat(request.getSession(false)).isNull();
@@ -96,7 +112,8 @@ class SecurityConfigurationTests {
         assertThat(withoutSession.getSession(false)).isNull();
     }
 
-    private static void saveGeneratedToken(MockHttpServletRequest request, Authentication authentication) {
+    private static void saveGeneratedToken(
+            MockHttpServletRequest request, Authentication authentication) {
         var tokens = new AuthenticatedCsrfTokenRepository();
         SecurityContextHolder.getContext().setAuthentication(authentication);
         try {
@@ -110,7 +127,9 @@ class SecurityConfigurationTests {
     static class EmptyUsers {
         @org.springframework.context.annotation.Bean
         UserDetailsService users() {
-            return username -> { throw new UsernameNotFoundException("Invalid credentials"); };
+            return username -> {
+                throw new UsernameNotFoundException("Invalid credentials");
+            };
         }
     }
 
