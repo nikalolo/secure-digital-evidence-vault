@@ -14,7 +14,7 @@ transfer responsibility, and a matching digest does not establish source authent
 | Acquisition | Bounded raw upload, SHA-256, AES-256-GCM, idempotent READY replay, initial custody | Upload and explicit same-attempt retry; no preview |
 | Discovery | READY-only metadata, case-scoped keyset pagination, access auditing | Connected list/details and cursor navigation |
 | Read and verify | Authenticated download and independent integrity observation, required read auditing | Explicit download and Verify Integrity controls |
-| Custody | Request, accept, reject, cancel, explicit expiry, sequenced history | Disconnected preview; no custody API integration |
+| Custody | Request, accept, reject, cancel, explicit expiry, sequenced history | Paginated history and explicit transfer commands with confirmed outcomes and exact-attempt retry |
 
 READY means acquisition publication committed; it is not a current integrity check.
 
@@ -30,10 +30,9 @@ The interface uses React 19, TypeScript, Vite, and Playwright.
 
 The application is a modular monolith organized into identity, cases, and evidence
 packages. Controllers call services that coordinate policy, cryptography, private
-filesystem storage, and persistence. Persistence primarily uses parameterized
-`JdbcTemplate`, PostgreSQL functions, and explicit Spring transactions. Spring
-Data JPA remains a dependency with Hibernate schema validation configured; it is
-not the application's primary persistence model.
+filesystem storage, and persistence. Persistence uses parameterized
+`JdbcTemplate`, PostgreSQL functions, and explicit Spring transactions.
+Flyway migrations define all tables and functions.
 
 ```mermaid
 flowchart LR
@@ -98,7 +97,9 @@ One pending transfer is permitted per evidence item. Only the named recipient ca
 accept; rejection, requester cancellation, and an explicit expiry operation retain
 the current custodian. The deadline is 24 hours, with no background expiry worker.
 Expected versions, per-evidence row locks, and unique sequences serialize competing
-commands. Custody does not grant byte access. The browser does not yet invoke these APIs.
+commands. Custody does not grant byte access. The [browser custody workflow](docs/frontend-custody.md)
+integrates these APIs; deadline visibility requires a matching backend receipt, and
+ambiguous acknowledgements require reconciliation or explicit same-attempt retry.
 
 Flyway migrations [V1](src/main/resources/db/migration/V1__initialize_schema.sql)
 through V8 define the schema,
@@ -183,7 +184,7 @@ Use `npm` on other shells. See [frontend setup and tests](docs/frontend.md).
 
 The [reproducibility record](docs/reproducibility.md) distinguishes commands
 executed for this documentation review from inspected steps and prior test reports.
-Testcontainers' Ryuk is disabled; normal JUnit teardown stops its database, while
+Testcontainers' Ryuk is disabled; a JVM shutdown hook removes its database, while
 a killed JVM can leave a container. Do not use broad Docker prune or delete volumes.
 
 ## Security assumptions and known limitations
@@ -201,6 +202,7 @@ a killed JVM can leave a container. Do not use broad Docker prune or delete volu
   power-loss durability guarantee is made.
 - Limits constrain memory and concurrency; production rate limits, quotas, TLS/edge
   hosting, monitoring, retention, and recovery procedures require deployment work.
+  See the [edge limits a deployment must provide](docs/security-model.md#deployment-requirements-for-availability).
   Case discovery is capped at 100; evidence pages are live views, not export snapshots.
 - Hashes and GCM detect faults against trusted baselines when checked. They do not
   establish pre-ingestion provenance or protect against a compromised host/database
@@ -210,7 +212,7 @@ a killed JVM can leave a container. Do not use broad Docker prune or delete volu
 
 ## Excluded from this MVP
 
-Custody browser integration, reports/forensic exports, evidence annotations and
+Reports/forensic exports, evidence annotations and
 collection-provenance forms, identity lifecycle/admin UI, membership removal API,
 exceptional custody reassignment, automatic transfer expiry, retention/legal hold,
 large-file streaming, key rotation/recovery, independent audit checkpoints,

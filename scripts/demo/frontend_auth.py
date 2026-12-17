@@ -46,27 +46,52 @@ def seed_case(client):
     return case
 
 
+STAGES = ("HTTPS startup", "browser startup", "real Basic challenge",
+          "identity and CSRF bootstrap", "secure cookie attributes", "CSRF session renewal",
+          "case creation validation and CSRF", "case creation missing CSRF", "case creation invalid CSRF",
+          "case creation field validation", "case creation role denial", "case creation browser CSRF denial", "case creation browser success",
+          "case creation challenge", "case creation native authentication", "case creation CSRF authentication challenge",
+          "case discovery", "case details", "case missing 404", "case missing 404 body",
+          "case nonmember sign-in", "case nonmember list", "case nonmember 404", "case nonmember 404 body",
+          "case hidden 404", "case stale response",
+          "membership contracts and CSRF", "membership browser success", "membership duplicate",
+          "membership access boundaries", "membership challenge", "membership audit",
+          "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
+          "evidence upload", "evidence upload boundaries", "evidence upload persistence", "evidence download acquisition", "evidence download authorized", "evidence download denials", "evidence download interruption",
+          "evidence verification authorized", "evidence verification denials", "evidence verification challenge", "evidence verification interruption and audit", "evidence verification fault observations",
+          "custody acquisition", "custody transitions", "custody acknowledgement retries", "custody authorization", "custody audit rollback", "custody history and originals",
+          "custody history first page", "custody history pagination", "custody originals",
+          "custody authentication monitor",
+          "case authentication challenge", "case native authentication challenge", "case authentication monitor",
+          "local sign-out", "account switch", "refresh")
+
+
 def record_browser_result(result, runtime):
     # Never persist captured browser/driver output: optional driver debugging can
     # contain protocol arguments, including synthetic passwords and CSRF values.
-    stage = next((stage for stage in ("HTTPS startup", "browser startup", "real Basic challenge",
-                 "identity and CSRF bootstrap", "secure cookie attributes", "CSRF session renewal",
-                 "case creation validation and CSRF", "case creation missing CSRF", "case creation invalid CSRF",
-                 "case creation field validation", "case creation role denial", "case creation browser CSRF denial", "case creation browser success",
-                 "case creation challenge", "case creation native authentication", "case creation CSRF authentication challenge",
-                 "case discovery", "case details", "case missing 404", "case missing 404 body",
-                 "case nonmember sign-in", "case nonmember list", "case nonmember 404", "case nonmember 404 body",
-                 "case hidden 404", "case stale response",
-                 "membership contracts and CSRF", "membership browser success", "membership duplicate",
-                 "membership access boundaries", "membership challenge", "membership audit",
-                 "evidence fixtures", "evidence metadata pagination", "evidence authorization", "evidence audit",
-                 "evidence upload", "evidence upload boundaries", "evidence upload persistence", "evidence download acquisition", "evidence download authorized", "evidence download denials", "evidence download interruption",
-                 "evidence verification authorized", "evidence verification denials", "evidence verification challenge", "evidence verification interruption and audit", "evidence verification fault observations",
-                 "case authentication challenge", "case native authentication challenge", "case authentication monitor",
-                 "local sign-out", "account switch", "refresh")
+    stage = next((stage for stage in STAGES
                  if f"failed at {stage};" in result.stderr), "unknown")
     summary = "PASS: browser acceptance and owned process cleanup\n" if result.returncode == 0 else f"FAIL: browser acceptance at {stage}\n"
+    tolerated = re.search(r"^Tolerated cancelled interceptions: ([0-9]{1,6})$", result.stderr, re.MULTILINE)
+    if tolerated:
+        summary += f"Tolerated cancelled interceptions: {int(tolerated[1])}\n"
+    if re.search(r"^Acceptance deadline exceeded$", result.stderr, re.MULTILINE):
+        summary += "FAIL: acceptance deadline exceeded\n"
+    for name, seconds in re.findall(r"^Stage elapsed: ([A-Za-z0-9 -]{1,80}): ([0-9]{1,4}\.[0-9]) s$", result.stderr, re.MULTILINE):
+        if name in STAGES:
+            summary += f"Stage elapsed: {name}: {seconds} s\n"
+    custody_step = re.search(r"^Custody assertion failed: custody authorization/(custody-authz-[0-9]{2})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and custody_step:
+        summary += f"FAIL: custody assertion {custody_step[1]}\n"
+        print(f"FAIL: custody assertion {custody_step[1]}", flush=True)
+    race = re.search(r"^Custody race statuses: ([0-9]{3}),([0-9]{3})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and race:
+        summary += f"FAIL: custody race statuses (accept,cancel): {race[1]},{race[2]}\n"
+        print(f"FAIL: custody race statuses (accept,cancel): {race[1]},{race[2]}", flush=True)
     (runtime / "browser.log").write_text(summary, encoding="utf-8")
+    custody_flags = re.search(r"^Custody invariant flags \(events,denial,conflict,byte-audit,original-rows,ciphertext\): ([01]{6})$", result.stderr, re.MULTILINE)
+    if result.returncode != 0 and custody_flags:
+        print("FAIL: custody invariant flags (events,denial,conflict,byte-audit,original-rows,ciphertext): " + custody_flags[1], flush=True)
     mismatch = re.search(r"^Creation status mismatch: expected ([1-5][0-9]{2}), received ([1-5][0-9]{2})$", result.stderr, re.MULTILINE)
     if result.returncode != 0 and mismatch:
         print(f"FAIL: creation HTTP status expected {mismatch[1]}, received {mismatch[2]}", flush=True)
@@ -195,9 +220,9 @@ def run(jar, java, build=False):
                              cwd=ROOT / "frontend", env=env,
                              input_text='!' + json.dumps({"accounts": credentials, "case": case,
                                  "missingId": str(uuid.uuid4()), "container": container, "storage": str(storage.resolve()),
-                                 "evidenceKey": app_env["VAULT_EVIDENCE_KEY_BASE64"]}), timeout=240)
+                                 "evidenceKey": app_env["VAULT_EVIDENCE_KEY_BASE64"]}), timeout=360)
         record_browser_result(result, runtime)
-        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, verification outcomes/roles/CSRF/revocation/immutable originals/required audit, and upload/replay/conflict/hash/encrypted persistence/audit, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
+        print("PASS: real HTTPS browser authentication, cases, grants, metadata, download bytes/permissions/immutable storage/read audit, verification outcomes/roles/CSRF/revocation/immutable originals/required audit, upload/replay/conflict/hash/encrypted persistence/audit, custody transitions/explicit expiry/pagination/conflicts/exact retries/required audit/unchanged originals/no byte access, Basic challenges, cookies, CSRF, account switch and local sign-out", flush=True)
     finally:
         cleanup_resources(process, name, run_id, sys.exception())
 

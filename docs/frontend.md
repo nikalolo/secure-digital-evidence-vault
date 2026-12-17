@@ -4,8 +4,9 @@
 
 The browser integrates HTTPS authentication, case creation/discovery/details,
 additive membership grants, READY evidence metadata, raw upload, verified download,
-and explicit integrity verification. Custody remains a disconnected preview;
-its backend APIs exist, but the browser and local proxy do not expose them.
+explicit integrity verification, and chain-of-custody history and transfers.
+The [custody guide](frontend-custody.md) describes pagination, backend authorization,
+receipt-only deadline visibility and explicit retries after uncertain acknowledgements.
 The dashboard has no live statistics.
 
 For current commands, see [runtime and installation](#runtime-and-installation),
@@ -267,7 +268,7 @@ Stage 4A changed-file inventory:
 
 Verified against `CaseController`, `InvestigationCase`, `CaseService`,
 `IdentityService`, `SecurityConfiguration` and the existing authorization tests in
-`EvidenceVaultApplicationIT`:
+`CaseAccessIT` and `AuthenticationIT`:
 
 | Endpoint | Response and limits |
 | --- | --- |
@@ -334,7 +335,8 @@ limited to particular request types/URL credentials, which this client does not 
 
 Verified against `CaseController.AssignMember`, `CaseMembership`, `CaseService`,
 the V7 authorization helper, `SecurityConfiguration` and membership authorization,
-duplicate, audit rollback and concurrency tests in `EvidenceVaultApplicationIT`.
+duplicate, audit rollback and concurrency tests in `CaseAccessIT` and
+`MembershipConcurrencyIT`.
 The backend and migrations are unchanged.
 
 | Contract | Behavior |
@@ -584,18 +586,18 @@ authentication-client/proxy tests followed by Playwright checks against a local
 HTTPS server it starts and stops itself. Leave port 5173 free before testing.
 The test harness requires OpenSSL (Git for Windows' bundled executable or `openssl`
 on PATH). It generates a one-day self-signed test certificate under ignored `tmp/`.
-Only the isolated automated test context ignores its trust error; interactive
+Only the isolated automated test contexts ignore its trust error; interactive
 development has no TLS-validation bypass. Tests use the **Google Chrome** channel; Chrome
 must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
-fail-closed CI check requiring each of fifty-four named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 78 named
+fail-closed CI check requiring each of sixty-two named browser tests in both desktop and
+mobile projects, with one passing execution per combination, plus all 94 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.
-Focused browser tests are
-forbidden locally and in CI. Missing, duplicate, skipped, failed or incomplete
+Tests marked `test.only` are forbidden locally and in CI. A filtered run cannot
+satisfy the complete report gate. Missing, duplicate, skipped, failed or incomplete
 results are rejected; raw reports are not uploaded. Browser
 checks run at 1440x1000 and 390x844, cover every route with axe WCAG A/AA checks,
 direct entry/reload, breadcrumbs, history, keyboard focus, mobile dialog behavior,
@@ -620,7 +622,7 @@ Screenshots, video, and Playwright traces are disabled. Generated `node_modules/
 | `/cases/:caseId/evidence` | Connected case-scoped metadata listing with opaque cursor navigation |
 | `/cases/:caseId/evidence/upload` | Connected case-scoped raw upload with explicit same-key retry |
 | `/cases/:caseId/evidence/:evidenceId` | Connected acquisition metadata, explicit download and verification; no inline preview |
-| `/cases/:caseId/evidence/:evidenceId/custody` | Chain of custody preview |
+| `/cases/:caseId/evidence/:evidenceId/custody` | Connected custody history and explicit transfer operations |
 | `/security` | Static security information and limitations |
 | Any unmatched route | Not-found page |
 
@@ -644,7 +646,8 @@ request cancellation, safe errors and fresh-CSRF request infrastructure.
 password immediately on submission (including failures), and never places it in
 React state. Errors have an alert role and receive keyboard focus.
 `src/features/Page.tsx` holds page framing and previews and delegates connected
-case screens to `src/cases/`. `src/components/States.tsx` provides loading,
+case screens to `src/cases/` and evidence/custody screens to `src/evidence/`.
+`src/components/States.tsx` provides loading,
 empty, error, and unavailable components. Case states reflect actual requests.
 
 CSS variables in `src/styles/tokens.css` define dark surfaces, readable text, blue
@@ -668,15 +671,19 @@ only exact GET requests to `/api/auth/me`, `/api/auth/csrf`, `/api/cases`,
 `/api/cases/{UUID}/evidence/{UUID}`, `/api/cases/{UUID}/evidence/{UUID}/download`
 and `/actuator/health`, plus exact `POST /api/cases`,
 `POST /api/cases/{UUID}/memberships`, `POST /api/cases/{UUID}/evidence`
-and `POST /api/cases/{UUID}/evidence/{UUID}/verify`. Only evidence list
-pagination supports the canonical queries described above; other query variants
-are rejected.
+and `POST /api/cases/{UUID}/evidence/{UUID}/verify`. Custody additionally permits
+exact `GET /api/cases/{UUID}/evidence/{UUID}/custody`,
+`POST /api/cases/{UUID}/evidence/{UUID}/custody/requests` and
+`POST /api/cases/{UUID}/evidence/{UUID}/custody/requests/{UUID}/{action}`,
+where action is exactly `accept`, `reject`, `cancel` or `expire`.
+Only evidence-list pagination and custody history's single canonical safe-integer
+`after` parameter support queries; other query variants are rejected.
 All other `/api` and `/actuator` requests, including all other mutations, are rejected
 locally with 404. There is no configurable remote target, wildcard CORS, WebSocket
 proxy, cookie rewriting, or TLS-validation bypass. The interface does not invoke
 business routes beyond case creation/discovery/details, membership grants,
-evidence metadata GETs, raw evidence upload, download and verification.
-Custody and unsupported commands remain denied.
+evidence metadata GETs, raw evidence upload, download, verification and custody.
+Unsupported commands, aliases and query variants remain denied.
 
 Vite skips its built-in allowed-host check under HTTPS. Explicit middleware enforces
 `127.0.0.1:5173` Host/HTTP2 authority and, when present, the exact local Origin on
@@ -787,7 +794,12 @@ with the same key, and checks one acquisition, conflict/CSRF/size/role denials,
 SHA-256, encrypted file format/size, success/denial audit counts and original
 upstream Basic challenges. Later stages additionally exercise real investigator/
 analyst downloads, all five integrity observations, audit failure, authorization
-denials, and unchanged originals. No custody workflow endpoint is invoked.
+denials, and unchanged originals. Stage 5 additionally checks browser custody
+request/accept/reject/cancel/explicit expiry, bounded history pages and latest-tail
+reads, competing transitions, authorization denials, lost acknowledgements and
+exact retries, required-audit rollback, unchanged originals and no byte access for
+the custody target. Expiry and long-history fixtures are confined to the owned
+disposable database. See [custody validation details](frontend-custody.md#validation).
 The isolated browser has no persistent profile, traces, screenshots
 or video. This test alone accepts its ephemeral self-signed certificate; it does
 not install trust or modify browser/OS security settings.
@@ -935,24 +947,32 @@ results do not establish Firefox, Safari, hosted Linux CI or production hosting
 behavior. Direct API browsing and later cookie-bearing 401 challenges may still
 invoke browser-managed Basic UI/cache behavior; local sign-out cannot control it.
 
-## Temporary minimatch override
+## Former minimatch override (removed 2026-12-16)
 
-`package.json` globally overrides minimatch to **11.0.1** to address
-[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-Three parent-scoped overrides caused npm 11.19.1 to retain invalid nested 10.2.6
-copies despite recognizing the replacement requirement. One shared override removed
-both copies without deleting the lockfile or dependency directory. This behavior is
-consistent with [npm issue #10137](https://github.com/npm/cli/issues/10137), though
-that report is not an identical reproduction.
+`package.json` previously overrode minimatch to **11.0.1** for
+[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), because
+npm 11.19.1 retained nested vulnerable 10.2.6 copies under parent-scoped overrides
+(consistent with [npm issue #10137](https://github.com/npm/cli/issues/10137)).
 
-Successful verification used Node 24.22.0, npm 11.19.1, ESLint 10.14.0,
-@eslint/config-array 0.23.5, typescript-eslint and
-@typescript-eslint/typescript-estree 8.72.2, and minimatch 11.0.1. Typecheck, lint,
-build, browser/accessibility tests and audit passed. The override crosses consumers'
-declared major-version ranges; reconsider it whenever these tools are upgraded.
-Remove it when upstream ranges resolve to patched minimatch versions without an
-override, then verify the lockfile/tree, audit and frontend checks again. Do not
-remove it solely because the npm resolution issue is fixed.
+New advisories then failed the unfiltered `npm audit` CI step: cross-spawn 7.0.0-7.1.0
+([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m),
+[GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh),
+[GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)) and
+minimatch 7.4.0-11.0.7
+([GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), both
+reached only through the lint toolchain. The override's removal condition was met by
+upstream ranges, not by an npm fix: ESLint 10.17.0 and @eslint/config-array 0.23.7
+declare minimatch `^11.0.5` and @typescript-eslint/typescript-estree 8.76.0 declares
+`^11.0.1`.
+
+The override was removed and the lockfile updated within the existing `package.json`
+ranges: ESLint 10.17.0, @eslint/config-array 0.23.7, typescript-eslint and
+@typescript-eslint/* 8.76.0, a single minimatch 11.0.13 and cross-spawn 7.1.2, with
+related transitive updates (ignore, brace-expansion, eslint-scope); esrecurse and
+@types/esrecurse were dropped. With Node 24.22.0 and npm 11.19.1,
+`npm ci`, `npm audit` (0 vulnerabilities), typecheck, lint, build, all Node and
+browser tests and the report gate passed. The audit step remains unfiltered.
 
 ## Before business integration
 

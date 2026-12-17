@@ -40,11 +40,20 @@ class ReportTests(unittest.TestCase):
     def test_accepts_complete_baseline(self):
         lines, passed = checks.reports(self.target)
         self.assertTrue(passed)
-        self.assertIn("148", "\n".join(lines))
+        # literal on purpose: changing a floor must also be a visible change here
+        self.assertEqual(194, sum(count for _, count in checks.SUITES.values()))
+        for name, (_, count) in checks.SUITES.items():
+            self.assertIn(f"| {name} | {count} | 0 | 0 | 0 |", lines)
 
-    def test_rejects_missing_integration_suite(self):
-        self.paths["EvidenceVaultApplicationIT"].unlink()
-        self.assertFalse(checks.reports(self.target)[1])
+    def test_rejects_each_missing_suite(self):
+        for name, path in self.paths.items():
+            with self.subTest(suite=name):
+                original = path.read_bytes()
+                path.unlink()
+                lines, passed = checks.reports(self.target)
+                path.write_bytes(original)
+                self.assertFalse(passed)
+                self.assertIn("- Required suite missing: " + name, lines)
 
     def test_rejects_skip_failure_error_and_inconsistent_counts(self):
         path = self.paths["EvidenceVaultApplicationIT"]
@@ -57,17 +66,24 @@ class ReportTests(unittest.TestCase):
                 tree.write(path)
                 self.assertFalse(checks.reports(self.target)[1])
         tree = ET.ElementTree(ET.fromstring(original))
-        tree.getroot().set("tests", "149")
+        tree.getroot().set("tests", str(checks.SUITES["EvidenceVaultApplicationIT"][1] + 1))
         tree.write(path)
-        self.assertFalse(checks.reports(self.target)[1])
+        lines, passed = checks.reports(self.target)
+        self.assertFalse(passed)
+        self.assertIn("- Malformed or inconsistent test report.", lines)
 
     def test_rejects_reduced_coverage_even_when_remaining_tests_pass(self):
-        path = self.paths["EvidenceVaultApplicationIT"]
-        tree = ET.parse(path)
-        tree.getroot().set("tests", "147")
-        tree.getroot().remove(tree.getroot().findall("testcase")[-1])
-        tree.write(path)
-        self.assertFalse(checks.reports(self.target)[1])
+        for name, path in self.paths.items():
+            with self.subTest(suite=name):
+                original = path.read_bytes()
+                tree = ET.parse(path)
+                tree.getroot().set("tests", str(checks.SUITES[name][1] - 1))
+                tree.getroot().remove(tree.getroot().findall("testcase")[-1])
+                tree.write(path)
+                lines, passed = checks.reports(self.target)
+                path.write_bytes(original)
+                self.assertFalse(passed)
+                self.assertIn("- Baseline coverage floor not met: " + name, lines)
 
     def test_rejects_malformed_empty_and_wrong_engine_reports(self):
         path = self.paths["EvidenceVaultApplicationIT"]
@@ -95,6 +111,14 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertNotIn("secret-canary", "\n".join(lines))
         self.assertIn("testMethod: failure", "\n".join(lines))
+
+    def test_formatting_failure_names_the_fix(self):
+        (self.target.parent / "logs").mkdir()
+        (self.target.parent / "logs/maven-verify.log").write_text("Run 'mvn spotless:apply' to fix secret-canary")
+        with patch.object(checks, "ROOT", self.target.parent), patch.object(checks, "run", return_value=1), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(1, checks.verify([]))
+        self.assertIn("formatting check failed", output.getvalue())
+        self.assertNotIn("secret-canary", output.getvalue())
 
     def test_maven_failure_cannot_be_hidden_by_passing_reports(self):
         (self.target.parent / "logs").mkdir()

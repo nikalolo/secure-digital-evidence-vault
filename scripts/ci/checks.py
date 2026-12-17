@@ -17,11 +17,20 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 # Baseline coverage floors: increasing coverage needs no change; reductions require review.
 SUITES = {
-    "config.SecurityConfigurationTests": ("surefire", 4),
+    "config.SecurityConfigurationTests": ("surefire", 6),
     "evidence.EvidenceCryptoTests": ("surefire", 8),
     "evidence.PrivateEvidenceStorageTests": ("surefire", 7),
     "evidence.CustodyServiceTests": ("surefire", 5),
-    "EvidenceVaultApplicationIT": ("failsafe", 148),
+    "EvidenceVaultApplicationIT": ("failsafe", 7),
+    "AuthenticationIT": ("failsafe", 14),
+    "CaseAccessIT": ("failsafe", 13),
+    "IdentityProvisioningIT": ("failsafe", 2),
+    "EvidenceIngestionIT": ("failsafe", 24),
+    "EvidenceReadIT": ("failsafe", 25),
+    "CustodyIT": ("failsafe", 26),
+    "MembershipConcurrencyIT": ("failsafe", 19),
+    "EvidenceMetadataIT": ("failsafe", 31),
+    "CommitFailureIT": ("failsafe", 7),
 }
 PREFIX = "io.github.secureevidence.vault."
 TOOLS = {
@@ -121,6 +130,7 @@ def verify(extra):
         diagnostic = (ROOT / "logs/maven-verify.log").read_text(encoding="utf-8", errors="replace")
         for marker, hint in [
             ("Could not resolve", "Dependency/plugin resolution failed; check Maven Central/network access."),
+            ("spotless:apply", "Java formatting check failed; run the Maven wrapper with spotless:apply and review the diff."),
             ("COMPILATION ERROR", "Compilation failed; reproduce locally and inspect compiler diagnostics."),
             ("Could not find a valid Docker environment", "Docker discovery failed; check engine access and user-level Testcontainers settings."),
             ("There are test failures", "Tests failed; use the method names above to locate the regression."),

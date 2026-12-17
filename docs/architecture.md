@@ -23,9 +23,8 @@ organization. Multi-tenancy, distributed storage and high availability are exclu
 
 The modular monolith uses Java 21, Spring Boot 4.1.2, Spring Security, Maven
 Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway
-owns migrations V1–V8. Identity, case and evidence services primarily use
+owns migrations V1–V8. Identity, case and evidence services use
 parameterized JdbcTemplate, PostgreSQL functions and explicit Spring transactions.
-JPA remains a configured dependency, not the primary persistence model.
 
 ## Modules and dependencies
 
