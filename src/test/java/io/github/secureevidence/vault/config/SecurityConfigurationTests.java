@@ -4,12 +4,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -55,6 +63,47 @@ class SecurityConfigurationTests {
     void noDefaultUserIsProvisioned() {
         assertThatThrownBy(() -> users.loadUserByUsername("user"))
                 .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    private static final Authentication USER =
+            UsernamePasswordAuthenticationToken.authenticated("user", null, AuthorityUtils.NO_AUTHORITIES);
+
+    @Test
+    void csrfTokenIsStoredOnlyForAuthenticatedRequests() {
+        var anonymous = new AnonymousAuthenticationToken("key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+        assertThat(anonymous.isAuthenticated()).isTrue();
+        for (var authentication : new Authentication[]{null, UsernamePasswordAuthenticationToken.unauthenticated("user", "password"), anonymous}) {
+            var request = new MockHttpServletRequest();
+            saveGeneratedToken(request, authentication);
+            assertThat(request.getSession(false)).isNull();
+        }
+        var request = new MockHttpServletRequest();
+        saveGeneratedToken(request, USER);
+        assertThat(new AuthenticatedCsrfTokenRepository().loadToken(request)).isNotNull();
+    }
+
+    @Test
+    void clearingCsrfTokenReachesSessionWithoutAuthentication() {
+        var tokens = new AuthenticatedCsrfTokenRepository();
+        var request = new MockHttpServletRequest();
+        saveGeneratedToken(request, USER);
+        assertThat(tokens.loadToken(request)).isNotNull();
+        tokens.saveToken(null, request, new MockHttpServletResponse());
+        assertThat(tokens.loadToken(request)).isNull();
+
+        var withoutSession = new MockHttpServletRequest();
+        tokens.saveToken(null, withoutSession, new MockHttpServletResponse());
+        assertThat(withoutSession.getSession(false)).isNull();
+    }
+
+    private static void saveGeneratedToken(MockHttpServletRequest request, Authentication authentication) {
+        var tokens = new AuthenticatedCsrfTokenRepository();
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            tokens.saveToken(tokens.generateToken(request), request, new MockHttpServletResponse());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @org.springframework.boot.test.context.TestConfiguration

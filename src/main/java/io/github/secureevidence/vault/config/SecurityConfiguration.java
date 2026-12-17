@@ -38,7 +38,8 @@ public class SecurityConfiguration {
                     audits.ifAvailable(a -> a.rejected(request)); response.sendError(403);
                 }))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .requestCache(c -> c.disable());
+                .requestCache(c -> c.disable())
+                .csrf(c -> c.csrfTokenRepository(new AuthenticatedCsrfTokenRepository()));
         // CSRF remains enabled: browsers can automatically resend Basic credentials.
         return http.build();
     }
@@ -46,7 +47,9 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                .anyRequest().denyAll());
+                .anyRequest().denyAll())
+                .requestCache(c -> c.disable())
+                .csrf(c -> c.csrfTokenRepository(new AuthenticatedCsrfTokenRepository()));
         return http.build();
     }
 }

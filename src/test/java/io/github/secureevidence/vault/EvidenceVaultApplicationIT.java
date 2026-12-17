@@ -549,6 +549,44 @@ class EvidenceVaultApplicationIT {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"GET,/x", "POST,/x", "POST,/api/cases"})
+    void anonymousRequestsDoNotCreateSessions(String method, String path) throws Exception {
+        try (var client = browser()) {
+            var response = client.send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
+                    .method(method, method.equals("GET") ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString("{}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
+        }
+    }
+
+    @Test
+    void validCredentialsWithoutCsrfTokenAreRejectedWithoutSession() throws Exception {
+        var users = seedIdentities();
+        String owner = name(users, "investigator");
+        // fresh client: an existing session cookie would hide a newly created session
+        try (var client = browser()) {
+            var response = api(client, owner, "POST", "/api/cases", "{\"title\":\"Case\",\"description\":\"Description\"}", false);
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
+            assertNoCaseOrSuccessfulCreationAudit(users.get(owner));
+        }
+    }
+
+    @Test
+    void csrfTokenIsAcceptedOnlyOnce() throws Exception {
+        String owner = name(seedIdentities(), "investigator");
+        try (var client = browser()) {
+            String token = json(api(client, owner, "GET", "/api/auth/csrf", "", false).body(), "token");
+            var request = HttpRequest.newBuilder(uri("/api/cases")).header("Authorization", auth(owner, LOGIN_PASSWORD))
+                    .header("X-CSRF-TOKEN", token).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"title\":\"Case\",\"description\":\"Description\"}")).build();
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(201);
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        }
+    }
+
     private void assertNoCaseOrSuccessfulCreationAudit(UUID actor) {
         var jdbc = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(Flyway.class).getConfiguration().getDataSource());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM vault.investigation_case WHERE created_by=?", Integer.class, actor)).isZero();
