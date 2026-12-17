@@ -30,10 +30,9 @@ The interface uses React 19, TypeScript, Vite, and Playwright.
 
 The application is a modular monolith organized into identity, cases, and evidence
 packages. Controllers call services that coordinate policy, cryptography, private
-filesystem storage, and persistence. Persistence primarily uses parameterized
-`JdbcTemplate`, PostgreSQL functions, and explicit Spring transactions. Spring
-Data JPA remains a dependency with Hibernate schema validation configured; it is
-not the application's primary persistence model.
+filesystem storage, and persistence. Persistence uses parameterized
+`JdbcTemplate`, PostgreSQL functions, and explicit Spring transactions.
+Flyway migrations define all tables and functions.
 
 ```mermaid
 flowchart LR

@@ -30,6 +30,7 @@ SUITES = {
     "CustodyIT": ("failsafe", 26),
     "MembershipConcurrencyIT": ("failsafe", 19),
     "EvidenceMetadataIT": ("failsafe", 31),
+    "CommitFailureIT": ("failsafe", 7),
 }
 PREFIX = "io.github.secureevidence.vault."
 TOOLS = {

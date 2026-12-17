@@ -65,7 +65,7 @@ Assignment body: `{"userId":"<existing-user-uuid>","responsibility":"ANALYST"}`.
 
 All reads require an active identity and active, role-compatible membership. Lists filter in SQL before returning records. A global ADMIN receives neither implicit membership nor case access. Database role changes cannot turn an old ANALYST membership into MANAGER access. These grants concern case metadata only; future evidence-byte access must define and test its own operation policy, especially for AUDITOR.
 
-Services enforce authorization themselves, including outside HTTP. Persistence uses parameterized Spring JDBC through the existing DataSource and explicit transaction templates; the existing JPA infrastructure is preserved. Separate records model InvestigationCase and CaseMembership without creating unnecessary ORM relationships. Advisory transaction locks serialize membership grants per case; the primary key also prevents duplicates. Future revocation/edit workflows must define shared locking and commit-time rechecks before ingestion is added.
+Services enforce authorization themselves, including outside HTTP. Persistence uses parameterized Spring JDBC through the existing DataSource and explicit transaction templates. Separate records model InvestigationCase and CaseMembership without creating unnecessary ORM relationships. Advisory transaction locks serialize membership grants per case; the primary key also prevents duplicates. Future revocation/edit workflows must define shared locking and commit-time rechecks before ingestion is added.
 
 ## Persistence and audit
 
