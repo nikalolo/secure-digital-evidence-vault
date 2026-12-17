@@ -141,6 +141,34 @@ key provider, recovery authority and rotation procedures remain future work.
 - Use dependency and secret scanning, early CI, and security regression tests. Do not weaken controls to make tests pass.
 - Retention, deletion, legal hold, independent checkpoint storage, and disaster recovery objectives require explicit policy. No deletion workflow is in Phase 1.
 
+## Deployment requirements for availability
+
+The vault limits body sizes and concurrent evidence operations itself, but some limits
+belong at the edge: a reverse proxy or gateway in front of it. They are required wherever
+untrusted clients can reach the service, and this repository does not provide them. Allow
+traffic to the backend only through the edge, or these limits can be bypassed.
+
+| Required at the edge | Why |
+| --- | --- |
+| Rate limits on all `/api` routes, per client and overall across all clients, with stricter limits on failed sign-ins | Sign-in is not kept in a session, so the password is checked again with deliberately slow BCrypt each time a request is authenticated. The application has no lockout or rate limit of its own. Edge limits protect CPU capacity and slow down password guessing. Many clients together can get around per-client limits, so an overall limit is needed too. |
+| Per-client limits and a separate overall limit for requests without credentials, especially to evidence download and verification routes | The vault audits authentication, CSRF and access refusals on those routes, even without a signed-in user. Each audit record needs a database connection and storage that the application cannot free, however many clients the requests come from. A separate overall limit keeps anonymous traffic from using up the limit for signed-in users. |
+| Overall deadlines for receiving a request and delivering a response, not only idle timeouts, and a connection limit per client | Uploads share a small number of slots across all cases (two by default). Downloads and verifications share a separate pool (also two by default). An upload or download by an authorized user keeps its slot until the transfer ends, even on a slow connection. While all slots in a pool are in use, further requests for those operations receive 503. |
+
+When configuring these limits:
+
+- Do not reduce load by dropping audit records in the application. A missing record is worse
+  for an evidence system than a refused request, so excess traffic must be stopped earlier.
+  Requests refused at the edge never reach the vault's audit, so keep the edge logs, without
+  Authorization headers.
+- Monitor the size of `evidence_read_event`, database disk space, the rate of 401, 403 and
+  503 responses, and the edge's own refusals.
+- Set deadlines that still allow the largest transfers on the slowest supported connection.
+  Downloads can be up to 16 MiB even when the upload limit is lower.
+- Check how the proxy buffers request and response bodies. Buffering to disk would leave
+  plaintext evidence outside the vault's encrypted storage. Disable it and rely on the
+  deadlines above, or keep buffers in memory with a size and concurrency limit.
+- Choose values by testing the real deployment. No specific values have been validated here.
+
 ## Stage 4D frontend verification boundary
 
 The [verification control](frontend-verification.md) obtains fresh authenticated CSRF for every explicit empty POST. The unchanged backend retains authorization, AES-GCM/SHA-256 checks, final membership rechecking and required auditing. A positive observation is time-specific and does not establish provenance or continuing integrity. Unknown, malformed, stale, cancelled and ambiguous responses produce no confirmed observation; explicit retries create new audited operations.

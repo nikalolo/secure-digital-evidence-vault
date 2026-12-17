@@ -203,6 +203,7 @@ a killed JVM can leave a container. Do not use broad Docker prune or delete volu
   power-loss durability guarantee is made.
 - Limits constrain memory and concurrency; production rate limits, quotas, TLS/edge
   hosting, monitoring, retention, and recovery procedures require deployment work.
+  See the [edge limits a deployment must provide](docs/security-model.md#deployment-requirements-for-availability).
   Case discovery is capped at 100; evidence pages are live views, not export snapshots.
 - Hashes and GCM detect faults against trusted baselines when checked. They do not
   establish pre-ingestion provenance or protect against a compromised host/database
