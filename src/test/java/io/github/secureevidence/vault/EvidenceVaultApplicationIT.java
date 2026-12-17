@@ -509,6 +509,46 @@ class EvidenceVaultApplicationIT {
                 .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void oversizedJsonIsRejectedWithoutPersisting(boolean paddingFirst) throws Exception {
+        var users = seedIdentities();
+        String owner = name(users, "investigator");
+        String valid = "{\"title\":\"Case\",\"description\":\"Description\"}";
+        // just over the limit: the server reads the whole body before refusing, which avoids a connection reset
+        String padding = " ".repeat(65_600 - valid.length());
+        try (var client = browser()) {
+            var response = api(client, owner, "POST", "/api/cases", paddingFirst ? padding + valid : valid + padding, true);
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertNoCaseOrSuccessfulCreationAudit(users.get(owner));
+        }
+    }
+
+    @Test
+    void largestValidEscapedCaseIsAccepted() throws Exception {
+        var users = seedIdentities();
+        String body = "{\"title\":\"" + "\\u10d0".repeat(200) + "\",\"description\":\"" + "\\u10d0".repeat(4000) + "\"}";
+        try (var client = browser()) {
+            var response = api(client, name(users, "investigator"), "POST", "/api/cases", body, true);
+            assertThat(response.statusCode()).isEqualTo(201);
+            assertThat(json(response.body(), "description")).hasSize(4000);
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PUT,403", "PATCH,403", "DELETE,403", "POST,413"})
+    void anonymousFormBodyIsRefusedWithoutWaitingForIt(String method, int expected) throws Exception {
+        try (var socket = new java.net.Socket("localhost", port)) {
+            socket.setSoTimeout(5_000);
+            // stays under tomcat's 2 MiB default, which would already refuse a larger POST
+            socket.getOutputStream().write((method + " /api/cases HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 2000000\r\n\r\na=1")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            var reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII));
+            assertThat(reader.readLine()).startsWith("HTTP/1.1 " + expected);
+        }
+    }
+
     private void assertNoCaseOrSuccessfulCreationAudit(UUID actor) {
         var jdbc = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(Flyway.class).getConfiguration().getDataSource());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM vault.investigation_case WHERE created_by=?", Integer.class, actor)).isZero();
