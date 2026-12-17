@@ -268,7 +268,7 @@ Stage 4A changed-file inventory:
 
 Verified against `CaseController`, `InvestigationCase`, `CaseService`,
 `IdentityService`, `SecurityConfiguration` and the existing authorization tests in
-`EvidenceVaultApplicationIT`:
+`CaseAccessIT` and `AuthenticationIT`:
 
 | Endpoint | Response and limits |
 | --- | --- |
@@ -335,7 +335,8 @@ limited to particular request types/URL credentials, which this client does not 
 
 Verified against `CaseController.AssignMember`, `CaseMembership`, `CaseService`,
 the V7 authorization helper, `SecurityConfiguration` and membership authorization,
-duplicate, audit rollback and concurrency tests in `EvidenceVaultApplicationIT`.
+duplicate, audit rollback and concurrency tests in `CaseAccessIT` and
+`MembershipConcurrencyIT`.
 The backend and migrations are unchanged.
 
 | Contract | Behavior |
