@@ -121,6 +121,7 @@ def verify(extra):
         diagnostic = (ROOT / "logs/maven-verify.log").read_text(encoding="utf-8", errors="replace")
         for marker, hint in [
             ("Could not resolve", "Dependency/plugin resolution failed; check Maven Central/network access."),
+            ("spotless:apply", "Java formatting check failed; run the Maven wrapper with spotless:apply and review the diff."),
             ("COMPILATION ERROR", "Compilation failed; reproduce locally and inspect compiler diagnostics."),
             ("Could not find a valid Docker environment", "Docker discovery failed; check engine access and user-level Testcontainers settings."),
             ("There are test failures", "Tests failed; use the method names above to locate the regression."),

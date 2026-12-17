@@ -15,15 +15,21 @@ final class AuthenticatedCsrfTokenRepository implements CsrfTokenRepository {
     private final AuthenticationTrustResolver trust = new AuthenticationTrustResolverImpl();
 
     @Override
-    public CsrfToken generateToken(HttpServletRequest request) { return sessions.generateToken(request); }
+    public CsrfToken generateToken(HttpServletRequest request) {
+        return sessions.generateToken(request);
+    }
 
     @Override
-    public CsrfToken loadToken(HttpServletRequest request) { return sessions.loadToken(request); }
+    public CsrfToken loadToken(HttpServletRequest request) {
+        return sessions.loadToken(request);
+    }
 
     @Override
-    public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
+    public void saveToken(
+            CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
         // null clears a used token and must always go through
-        if (token == null || trust.isAuthenticated(SecurityContextHolder.getContext().getAuthentication()))
+        if (token == null
+                || trust.isAuthenticated(SecurityContextHolder.getContext().getAuthentication()))
             sessions.saveToken(token, request, response);
     }
 }
