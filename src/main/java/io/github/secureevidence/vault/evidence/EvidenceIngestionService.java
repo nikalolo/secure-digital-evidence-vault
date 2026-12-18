@@ -152,14 +152,8 @@ public class EvidenceIngestionService implements ApplicationRunner {
             UUID caseId, UUID requestId, String filename, InputStream input) {
         UUID actor = identities.current().id();
         authorize(caseId, actor);
-        if (requestId == null
-                || filename == null
-                || filename.isBlank()
-                || filename.length() > 200
-                || filename.equals(".")
-                || filename.equals("..")
-                || filename.chars()
-                        .anyMatch(c -> Character.isISOControl(c) || "/\\:".indexOf(c) >= 0))
+        // Validate before taking a permit: the finally below releases one.
+        if (invalidSubmission(requestId, filename))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (!capacity.tryAcquire())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
@@ -175,95 +169,23 @@ public class EvidenceIngestionService implements ApplicationRunner {
             String hash = EvidenceCrypto.sha256(plaintext);
             int length = plaintext.length;
             Attempt attempt =
-                    transaction.execute(status -> {
-                        authorize(caseId, actor);
-                        // Actor-scoped serialization prevents concurrent retry reservations.
-                        jdbc.queryForList(
-                                LOCK_REQUEST,
-                                actor.getMostSignificantBits()
-                                        ^ requestId.getLeastSignificantBits());
-                        var previous = jdbc.queryForList(FIND_PREVIOUS_ATTEMPT, actor, requestId);
-                        if (!previous.isEmpty()) {
-                            var row = previous.getFirst();
-                            if (!caseId.equals(row.get("case_id"))
-                                    || !filename.equals(row.get("original_filename"))
-                                    || length != ((Number) row.get("byte_count")).intValue()
-                                    || !hash.equals(row.get("sha256"))
-                                    || !"READY".equals(row.get("state")))
-                                throw new ResponseStatusException(HttpStatus.CONFLICT);
-                            var original =
-                                    new Evidence(
-                                            (UUID) row.get("id"),
-                                            caseId,
-                                            actor,
-                                            filename,
-                                            ((Timestamp) row.get("received_at")).toInstant(),
-                                            length,
-                                            hash);
-                            return new Attempt(original, true);
-                        }
-                        // A conservative per-key budget, serialized across reservations and
-                        // restarts.
-                        jdbc.queryForList(LOCK_KEY_BUDGET, content.keyId());
-                        if (jdbc.queryForObject(COUNT_KEY_USES, Long.class, content.keyId())
-                                >= 1_000_000)
-                            throw new IllegalStateException(
-                                    "Evidence key acquisition budget exhausted");
-                        UUID id = UUID.randomUUID();
-                        var acquired =
-                                jdbc.queryForObject(
-                                        INSERT_EVIDENCE,
-                                        (r, n) ->
-                                                new Evidence(
-                                                        id,
-                                                        caseId,
-                                                        actor,
-                                                        filename,
-                                                        r.getTimestamp(1).toInstant(),
-                                                        length,
-                                                        hash),
-                                        id,
-                                        caseId,
-                                        actor,
-                                        filename,
-                                        length,
-                                        hash,
-                                        requestId);
-                        jdbc.update(
-                                INSERT_CONTENT,
-                                id,
-                                content.storageId(),
-                                content.formatVersion(),
-                                content.keyId(),
-                                content.nonce());
-                        jdbc.update(INSERT_INGESTION, id);
-                        event(id, caseId, actor, "STAGING");
-                        return new Attempt(acquired, false);
-                    });
+                    transaction.execute(status ->
+                            reserveAttempt(
+                                    caseId, actor, requestId, filename, content, hash, length));
             Evidence evidence = attempt.evidence();
+            // evidenceId stays null for a replay, so the catch blocks never fail the original.
             if (attempt.existing()) return evidence;
             evidenceId = evidence.id();
             storage.write(
                     content.storageId(),
                     crypto.encrypt(evidence, content, plaintext),
-                    () ->
-                            transaction.executeWithoutResult(status -> {
-                                if (jdbc.update(MARK_OBJECT_CREATED, evidence.id()) != 1)
-                                    throw new IllegalStateException(
-                                            "Evidence object creation not reserved");
-                            }));
+                    () -> markObjectCreated(evidence.id()));
             // Read back and authenticate the persisted representation before publishing it.
             byte[] checked =
                     crypto.decrypt(
                             evidence, content, storage.read(content.storageId(), maxBytes + 32));
             Arrays.fill(checked, (byte) 0);
-            transaction.executeWithoutResult(status -> {
-                authorize(caseId, actor);
-                jdbc.update(INSERT_INITIAL_CUSTODY, evidence.id(), actor);
-                event(evidence.id(), caseId, actor, "READY");
-                if (jdbc.update(MARK_READY, evidence.id()) != 1)
-                    throw new IllegalStateException("Evidence is not staged");
-            });
+            transaction.executeWithoutResult(status -> publish(caseId, actor, evidence.id()));
             return evidence;
         } catch (ResponseStatusException exception) {
             if (evidenceId != null) fail(evidenceId);
@@ -277,6 +199,121 @@ public class EvidenceIngestionService implements ApplicationRunner {
             if (plaintext != null) Arrays.fill(plaintext, (byte) 0);
             capacity.release();
         }
+    }
+
+    private static boolean invalidSubmission(UUID requestId, String filename) {
+        return requestId == null
+                || filename == null
+                || filename.isBlank()
+                || filename.length() > 200
+                || filename.equals(".")
+                || filename.equals("..")
+                || filename.chars()
+                        .anyMatch(c -> Character.isISOControl(c) || "/\\:".indexOf(c) >= 0);
+    }
+
+    // Runs inside the first transaction.
+    private Attempt reserveAttempt(
+            UUID caseId,
+            UUID actor,
+            UUID requestId,
+            String filename,
+            EvidenceContent content,
+            String hash,
+            int length) {
+        authorize(caseId, actor);
+        // Actor-scoped serialization prevents concurrent retry reservations.
+        jdbc.queryForList(
+                LOCK_REQUEST, actor.getMostSignificantBits() ^ requestId.getLeastSignificantBits());
+        var previous = jdbc.queryForList(FIND_PREVIOUS_ATTEMPT, actor, requestId);
+        if (!previous.isEmpty()) {
+            var row = previous.getFirst();
+            if (conflictsWithPrevious(row, caseId, filename, length, hash))
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            // The replay is built from this request's values; only id and time come from the row.
+            var original =
+                    new Evidence(
+                            (UUID) row.get("id"),
+                            caseId,
+                            actor,
+                            filename,
+                            ((Timestamp) row.get("received_at")).toInstant(),
+                            length,
+                            hash);
+            return new Attempt(original, true);
+        }
+        return new Attempt(stage(caseId, actor, requestId, filename, content, hash, length), false);
+    }
+
+    private static boolean conflictsWithPrevious(
+            Map<String, Object> row, UUID caseId, String filename, int length, String hash) {
+        return !caseId.equals(row.get("case_id"))
+                || !filename.equals(row.get("original_filename"))
+                || length != ((Number) row.get("byte_count")).intValue()
+                || !hash.equals(row.get("sha256"))
+                || !"READY".equals(row.get("state"));
+    }
+
+    // Runs inside the first transaction.
+    private Evidence stage(
+            UUID caseId,
+            UUID actor,
+            UUID requestId,
+            String filename,
+            EvidenceContent content,
+            String hash,
+            int length) {
+        // A conservative per-key budget, serialized across reservations and restarts.
+        jdbc.queryForList(LOCK_KEY_BUDGET, content.keyId());
+        if (jdbc.queryForObject(COUNT_KEY_USES, Long.class, content.keyId()) >= 1_000_000)
+            throw new IllegalStateException("Evidence key acquisition budget exhausted");
+        UUID id = UUID.randomUUID();
+        var acquired =
+                jdbc.queryForObject(
+                        INSERT_EVIDENCE,
+                        (r, n) ->
+                                new Evidence(
+                                        id,
+                                        caseId,
+                                        actor,
+                                        filename,
+                                        r.getTimestamp(1).toInstant(),
+                                        length,
+                                        hash),
+                        id,
+                        caseId,
+                        actor,
+                        filename,
+                        length,
+                        hash,
+                        requestId);
+        jdbc.update(
+                INSERT_CONTENT,
+                id,
+                content.storageId(),
+                content.formatVersion(),
+                content.keyId(),
+                content.nonce());
+        jdbc.update(INSERT_INGESTION, id);
+        event(id, caseId, actor, "STAGING");
+        return acquired;
+    }
+
+    // Passed to storage.write, which runs it inside its CREATE_NEW block.
+    private void markObjectCreated(UUID evidenceId) {
+        transaction.executeWithoutResult(status -> {
+            if (jdbc.update(MARK_OBJECT_CREATED, evidenceId) != 1)
+                throw new IllegalStateException("Evidence object creation not reserved");
+        });
+    }
+
+    // Runs inside the second transaction.
+    private void publish(UUID caseId, UUID actor, UUID evidenceId) {
+        authorize(caseId, actor);
+        jdbc.update(INSERT_INITIAL_CUSTODY, evidenceId, actor);
+        event(evidenceId, caseId, actor, "READY");
+        if (jdbc.update(MARK_READY, evidenceId) != 1)
+            throw new IllegalStateException("Evidence is not staged");
     }
 
     private record Attempt(Evidence evidence, boolean existing) {}
