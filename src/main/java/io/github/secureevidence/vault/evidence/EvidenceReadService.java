@@ -93,49 +93,11 @@ public class EvidenceReadService {
         byte[] plaintext = null;
         boolean admitted = false;
         try {
+            // Inside the try: identity lookup failures map to 503 like other database errors.
             UUID actor = identities.current().id();
             Snapshot snapshot =
-                    transaction.execute(status -> {
-                        if (!authorized(caseId, actor)) {
-                            audit.record(attempt, actor, caseId, evidenceId, operation, "DENIED");
-                            return null;
-                        }
-                        var rows =
-                                jdbc.query(
-                                        LOAD_SNAPSHOT,
-                                        (r, n) ->
-                                                new Snapshot(
-                                                        new Evidence(
-                                                                evidenceId,
-                                                                caseId,
-                                                                r.getObject(
-                                                                        "submitted_by", UUID.class),
-                                                                r.getString("original_filename"),
-                                                                r.getTimestamp("received_at")
-                                                                        .toInstant(),
-                                                                r.getLong("byte_count"),
-                                                                r.getString("sha256")),
-                                                        r.getObject("storage_id") == null
-                                                                ? null
-                                                                : new EvidenceContent(
-                                                                        r.getObject(
-                                                                                "storage_id",
-                                                                                UUID.class),
-                                                                        r.getInt("format_version"),
-                                                                        r.getString("key_id"),
-                                                                        r.getBytes("nonce")),
-                                                        r.getString("state")),
-                                        evidenceId,
-                                        caseId);
-                        audit.record(
-                                attempt,
-                                actor,
-                                caseId,
-                                evidenceId,
-                                operation,
-                                rows.isEmpty() ? "DENIED" : "AUTHORIZED");
-                        return rows.isEmpty() ? null : rows.getFirst();
-                    });
+                    transaction.execute(
+                            status -> loadSnapshot(attempt, actor, caseId, evidenceId, operation));
             if (snapshot == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             if (!"READY".equals(snapshot.state)) {
                 audit.record(attempt, actor, caseId, evidenceId, operation, "NOT_READY");
@@ -146,53 +108,22 @@ public class EvidenceReadService {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
             }
             admitted = true;
-            String outcome;
-            try {
-                if (snapshot.content == null
-                        || snapshot.evidence.byteCount() < 1
-                        || snapshot.evidence.byteCount() > MAX_BYTES)
-                    throw new GeneralSecurityException("Invalid evidence metadata");
-                plaintext =
-                        crypto.decrypt(
-                                snapshot.evidence,
-                                snapshot.content,
-                                storage.read(snapshot.content.storageId(), MAX_BYTES + 32));
-                outcome = "VERIFIED";
-            } catch (NoSuchFileException exception) {
-                outcome = "MISSING";
-            } catch (EvidenceCrypto.DigestMismatchException exception) {
-                outcome = "MISMATCH";
-            } catch (AEADBadTagException exception) {
-                outcome = "AUTHENTICATION_FAILED";
-            } catch (IOException | GeneralSecurityException exception) {
-                outcome = "ERROR";
-            }
+            Decryption decryption = decryptAndClassify(snapshot);
+            // Take ownership at once so the finally below always zeroes it.
+            plaintext = decryption.plaintext();
+            String outcome = decryption.outcome();
             // Persist the observation and recheck policy under shared row locks before release.
-            String observed = outcome;
             boolean allowed =
                     Boolean.TRUE.equals(
-                            transaction.execute(status -> {
-                                boolean permitted = authorized(caseId, actor);
-                                audit.record(
-                                        attempt, actor, caseId, evidenceId, operation, observed);
-                                if (!permitted)
-                                    audit.record(
+                            transaction.execute(status ->
+                                    recheckBeforeRelease(
                                             attempt,
                                             actor,
                                             caseId,
                                             evidenceId,
                                             operation,
-                                            "DENIED");
-                                else if (delivery != null && observed.equals("VERIFIED"))
-                                    audit.record(
-                                            attempt,
-                                            actor,
-                                            caseId,
-                                            evidenceId,
-                                            operation,
-                                            "RELEASE_AUTHORIZED");
-                                return permitted;
-                            }));
+                                            delivery,
+                                            outcome)));
             if (!allowed) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             if (delivery == null) return new Verification(outcome);
             if (!outcome.equals("VERIFIED")) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -213,6 +144,87 @@ public class EvidenceReadService {
         }
     }
 
+    // Runs inside the first transaction.
+    private Snapshot loadSnapshot(
+            UUID attempt, UUID actor, UUID caseId, UUID evidenceId, String operation) {
+        if (!authorized(caseId, actor)) {
+            audit.record(attempt, actor, caseId, evidenceId, operation, "DENIED");
+            return null;
+        }
+        var rows =
+                jdbc.query(
+                        LOAD_SNAPSHOT,
+                        (r, n) ->
+                                new Snapshot(
+                                        new Evidence(
+                                                evidenceId,
+                                                caseId,
+                                                r.getObject("submitted_by", UUID.class),
+                                                r.getString("original_filename"),
+                                                r.getTimestamp("received_at").toInstant(),
+                                                r.getLong("byte_count"),
+                                                r.getString("sha256")),
+                                        r.getObject("storage_id") == null
+                                                ? null
+                                                : new EvidenceContent(
+                                                        r.getObject("storage_id", UUID.class),
+                                                        r.getInt("format_version"),
+                                                        r.getString("key_id"),
+                                                        r.getBytes("nonce")),
+                                        r.getString("state")),
+                        evidenceId,
+                        caseId);
+        audit.record(
+                attempt,
+                actor,
+                caseId,
+                evidenceId,
+                operation,
+                rows.isEmpty() ? "DENIED" : "AUTHORIZED");
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    // Plaintext is non-null only for VERIFIED; the caller owns and zeroes it.
+    private Decryption decryptAndClassify(Snapshot snapshot) {
+        try {
+            if (snapshot.content == null
+                    || snapshot.evidence.byteCount() < 1
+                    || snapshot.evidence.byteCount() > MAX_BYTES)
+                throw new GeneralSecurityException("Invalid evidence metadata");
+            return new Decryption(
+                    "VERIFIED",
+                    crypto.decrypt(
+                            snapshot.evidence,
+                            snapshot.content,
+                            storage.read(snapshot.content.storageId(), MAX_BYTES + 32)));
+        } catch (NoSuchFileException exception) {
+            return new Decryption("MISSING", null);
+        } catch (EvidenceCrypto.DigestMismatchException exception) {
+            return new Decryption("MISMATCH", null);
+        } catch (AEADBadTagException exception) {
+            return new Decryption("AUTHENTICATION_FAILED", null);
+        } catch (IOException | GeneralSecurityException exception) {
+            return new Decryption("ERROR", null);
+        }
+    }
+
+    // Runs inside the second transaction.
+    private boolean recheckBeforeRelease(
+            UUID attempt,
+            UUID actor,
+            UUID caseId,
+            UUID evidenceId,
+            String operation,
+            Delivery delivery,
+            String outcome) {
+        boolean permitted = authorized(caseId, actor);
+        audit.record(attempt, actor, caseId, evidenceId, operation, outcome);
+        if (!permitted) audit.record(attempt, actor, caseId, evidenceId, operation, "DENIED");
+        else if (delivery != null && outcome.equals("VERIFIED"))
+            audit.record(attempt, actor, caseId, evidenceId, operation, "RELEASE_AUTHORIZED");
+        return permitted;
+    }
+
     private boolean authorized(UUID caseId, UUID actor) {
         return Boolean.TRUE.equals(
                 jdbc.queryForObject(LOCK_READ_AUTHORIZATION, Boolean.class, caseId, actor));
@@ -229,4 +241,6 @@ public class EvidenceReadService {
     }
 
     private record Snapshot(Evidence evidence, EvidenceContent content, String state) {}
+
+    private record Decryption(String outcome, byte[] plaintext) {}
 }

@@ -1,2 +1,5 @@
 # java formatting with spotless (#27)
 63302488701e925d945090f338138b3ce058fe4e
+
+# imports and named sql constants (#31)
+de610c7b0736932bcc8cdd96729297c4b3828fa2
