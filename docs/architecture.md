@@ -16,12 +16,13 @@ with READY.
 
 This document describes the backend MVP. Identity/case management, acquisition,
 retrieval/verification, custody transfers, and READY metadata discovery are
-implemented. The React interface integrates these through verification; custody
-remains a disconnected preview. Reporting is future work. Deployment assumes one
-application instance and one authoritative storage directory per database for one
-organization. Multi-tenancy, distributed storage and high availability are excluded.
+implemented. The React interface integrates these, including custody transfers;
+identity provisioning remains an offline command. Reporting is future work.
+Deployment assumes one application instance and one authoritative storage
+directory per database for one organization. Multi-tenancy, distributed storage
+and high availability are excluded.
 
-The modular monolith uses Java 21, Spring Boot 4.1.2, Spring Security, Maven
+The modular monolith uses Java 21, Spring Boot 4.2.0, Spring Security, Maven
 Wrapper, PostgreSQL, Flyway, Docker Compose, JUnit 6 and Testcontainers. Flyway
 owns migrations V1–V8. Identity, case and evidence services use
 parameterized JdbcTemplate, PostgreSQL functions and explicit Spring transactions.
