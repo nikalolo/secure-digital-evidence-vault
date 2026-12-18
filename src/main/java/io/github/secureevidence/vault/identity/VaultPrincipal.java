@@ -1,6 +1,8 @@
 package io.github.secureevidence.vault.identity;
 
+import java.util.List;
 import java.util.UUID;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 
 public final class VaultPrincipal extends User {
@@ -14,9 +16,7 @@ public final class VaultPrincipal extends User {
                 true,
                 true,
                 true,
-                java.util.List.of(
-                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                                "ROLE_" + role)));
+                List.of(new SimpleGrantedAuthority("ROLE_" + role)));
         this.id = id;
     }
 

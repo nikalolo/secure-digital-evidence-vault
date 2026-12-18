@@ -1,15 +1,18 @@
 package io.github.secureevidence.vault.evidence;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import javax.crypto.*;
 import javax.crypto.spec.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+@ConditionalOnProperty(
         name = "vault.provision.enabled",
         havingValue = "false",
         matchIfMissing = true)
@@ -56,7 +59,7 @@ public final class EvidenceCrypto {
                 || !sha256(plaintext).equals(evidence.sha256()))
             throw new GeneralSecurityException("Acquisition mismatch");
         byte[] encrypted = cipher(Cipher.ENCRYPT_MODE, evidence, content).doFinal(plaintext);
-        return java.nio.ByteBuffer.allocate(16 + encrypted.length)
+        return ByteBuffer.allocate(16 + encrypted.length)
                 .put(new byte[] {'E', 'V', 0, 1})
                 .put(content.nonce())
                 .put(encrypted)
@@ -111,7 +114,7 @@ public final class EvidenceCrypto {
                             e.sha256(),
                             c.storageId().toString(),
                             c.keyId())) {
-                byte[] encoded = field.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] encoded = field.getBytes(StandardCharsets.UTF_8);
                 out.writeInt(encoded.length);
                 out.write(encoded);
             }

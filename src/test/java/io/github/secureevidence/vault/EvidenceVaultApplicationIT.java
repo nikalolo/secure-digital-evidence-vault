@@ -2,13 +2,37 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.secureevidence.vault.cases.CaseMembership;
+import io.github.secureevidence.vault.cases.CaseService;
+import io.github.secureevidence.vault.cases.DenialRecorder;
+import io.github.secureevidence.vault.evidence.Evidence;
+import io.github.secureevidence.vault.evidence.EvidenceMetadataService;
+import io.github.secureevidence.vault.evidence.EvidenceReadAudit;
+import io.github.secureevidence.vault.evidence.EvidenceReadService;
+import io.github.secureevidence.vault.identity.IdentityService;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.DriverManager;
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 class EvidenceVaultApplicationIT extends IntegrationTestBase {
     @Test
@@ -78,7 +102,7 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                         + "/"
                         + database;
         try (var admin =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword());
@@ -86,7 +110,7 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
             command.execute("CREATE DATABASE " + database);
             try {
                 try (var connection =
-                                java.sql.DriverManager.getConnection(
+                                DriverManager.getConnection(
                                         url, POSTGRES.getUsername(), POSTGRES.getPassword());
                         var setup = connection.createStatement()) {
                     setup.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC");
@@ -101,13 +125,10 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                 .target("3")
                                 .load();
                 assertThat(v3.migrate().migrationsExecuted).isEqualTo(3);
-                var migration =
-                        new org.springframework.jdbc.core.JdbcTemplate(
-                                v3.getConfiguration().getDataSource());
+                var migration = new JdbcTemplate(v3.getConfiguration().getDataSource());
                 var runtime =
-                        new org.springframework.jdbc.core.JdbcTemplate(
-                                new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                                        url, "runtime_test", RUNTIME_PASSWORD));
+                        new JdbcTemplate(
+                                new DriverManagerDataSource(url, "runtime_test", RUNTIME_PASSWORD));
                 assertThat(runtime.queryForObject("SELECT current_user", String.class))
                         .isEqualTo("runtime_test");
                 UUID actor = UUID.randomUUID(), caseId = UUID.randomUUID();
@@ -122,7 +143,7 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                         actor);
                 UUID ready = insertAcquisition(runtime, caseId, actor),
                         staged = insertAcquisition(runtime, caseId, actor);
-                for (UUID id : java.util.List.of(ready, staged)) {
+                for (UUID id : List.of(ready, staged)) {
                     runtime.update(
                             "INSERT INTO vault.evidence_ingestion(evidence_id) VALUES (?)", id);
                     runtime.update(
@@ -187,19 +208,18 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                         ready))
                         .isEqualTo("READY");
                 UUID invalid = insertAcquisition(runtime, caseId, actor);
-                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                Assertions.assertThatThrownBy(() ->
                                 runtime.update(
                                         "INSERT INTO vault.evidence_ingestion(evidence_id,state) VALUES (?,'READY')",
                                         invalid))
-                        .isInstanceOf(
-                                org.springframework.dao.DataIntegrityViolationException.class);
+                        .isInstanceOf(DataIntegrityViolationException.class);
                 // A pre-upgrade STAGING record still requires its failure event and may transition
                 // normally.
-                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                Assertions.assertThatThrownBy(() ->
                                 runtime.update(
                                         "UPDATE vault.evidence_ingestion SET state='FAILED' WHERE evidence_id=?",
                                         staged))
-                        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                        .isInstanceOf(DataAccessException.class);
                 runtime.update(
                         "INSERT INTO vault.evidence_event(id,evidence_id,case_id,actor_id,outcome) VALUES (?,?,?,?,'FAILED')",
                         UUID.randomUUID(),
@@ -223,13 +243,12 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                         actor);
                 var c = evidenceCrypto.newContent();
                 var e =
-                        new io.github.secureevidence.vault.evidence.Evidence(
+                        new Evidence(
                                 ready,
                                 caseId,
                                 actor,
                                 "invariant.bin",
-                                ((java.sql.Timestamp) acquisitionBefore.get("received_at"))
-                                        .toInstant(),
+                                ((Timestamp) acquisitionBefore.get("received_at")).toInstant(),
                                 1,
                                 (String) acquisitionBefore.get("sha256"));
                 runtime.update(
@@ -257,16 +276,11 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                 migration.queryForList(
                                         "SELECT version,checksum FROM vault.flyway_schema_history WHERE success AND version IN ('1','2','3','4') ORDER BY installed_rank"))
                         .isEqualTo(v4Checksums);
-                var manager =
-                        new org.springframework.jdbc.datasource.DataSourceTransactionManager(
-                                runtime.getDataSource());
-                var identities =
-                        new io.github.secureevidence.vault.identity.IdentityService(runtime);
-                var audit =
-                        new io.github.secureevidence.vault.evidence.EvidenceReadAudit(
-                                runtime, manager);
+                var manager = new DataSourceTransactionManager(runtime.getDataSource());
+                var identities = new IdentityService(runtime);
+                var audit = new EvidenceReadAudit(runtime, manager);
                 var reads =
-                        new io.github.secureevidence.vault.evidence.EvidenceReadService(
+                        new EvidenceReadService(
                                 runtime,
                                 identities,
                                 evidenceCrypto,
@@ -275,10 +289,9 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                 manager,
                                 2);
                 var principal = identities.loadUserByUsername("upgrade-investigator");
-                org.springframework.security.core.context.SecurityContextHolder.getContext()
+                SecurityContextHolder.getContext()
                         .setAuthentication(
-                                org.springframework.security.authentication
-                                        .UsernamePasswordAuthenticationToken.authenticated(
+                                UsernamePasswordAuthenticationToken.authenticated(
                                         principal, null, principal.getAuthorities()));
                 try {
                     reads.download(
@@ -287,7 +300,7 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                             (filename, bytes) -> assertThat(bytes).isEqualTo(new byte[] {1}));
                     assertThat(reads.verify(caseId, ready).outcome()).isEqualTo("VERIFIED");
                 } finally {
-                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                    SecurityContextHolder.clearContext();
                 }
                 assertThat(runtime.queryForMap("SELECT * FROM vault.evidence WHERE id=?", ready))
                         .isEqualTo(acquisitionBefore);
@@ -317,8 +330,8 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                         "UPDATE vault.initial_custody SET custodian_id=? WHERE evidence_id=?",
                         incorrect,
                         ready);
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> v6.migrate())
-                        .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+                Assertions.assertThatThrownBy(() -> v6.migrate())
+                        .isInstanceOf(FlywayException.class);
                 assertThat(
                                 migration.queryForObject(
                                         "SELECT to_regclass('vault.custody_state') IS NULL",
@@ -338,8 +351,8 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                         "INSERT INTO vault.initial_custody(evidence_id,custodian_id) VALUES (?,?)",
                         staged,
                         actor);
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> v6.migrate())
-                        .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+                Assertions.assertThatThrownBy(() -> v6.migrate())
+                        .isInstanceOf(FlywayException.class);
                 assertThat(
                                 migration.queryForObject(
                                         "SELECT to_regclass('vault.custody_state') IS NULL",
@@ -393,28 +406,21 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                         "SELECT version,checksum FROM vault.flyway_schema_history WHERE success AND version<>'7' ORDER BY installed_rank"))
                         .isEqualTo(v6Checksums);
                 var cases =
-                        new io.github.secureevidence.vault.cases.CaseService(
-                                runtime,
-                                identities,
-                                new io.github.secureevidence.vault.cases.DenialRecorder(runtime),
-                                manager);
-                org.springframework.security.core.context.SecurityContextHolder.getContext()
+                        new CaseService(runtime, identities, new DenialRecorder(runtime), manager);
+                SecurityContextHolder.getContext()
                         .setAuthentication(
-                                org.springframework.security.authentication
-                                        .UsernamePasswordAuthenticationToken.authenticated(
+                                UsernamePasswordAuthenticationToken.authenticated(
                                         principal, null, principal.getAuthorities()));
                 try {
                     assertThat(
                                     cases.assign(
                                                     caseId,
                                                     incorrect,
-                                                    io.github.secureevidence.vault.cases
-                                                            .CaseMembership.Responsibility
-                                                            .INVESTIGATOR)
+                                                    CaseMembership.Responsibility.INVESTIGATOR)
                                             .active())
                             .isTrue();
                 } finally {
-                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                    SecurityContextHolder.clearContext();
                 }
                 assertThat(runtime.queryForMap("SELECT * FROM vault.evidence WHERE id=?", ready))
                         .isEqualTo(acquisitionBefore);
@@ -439,24 +445,18 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                 migration.queryForList(
                                         "SELECT version,checksum FROM vault.flyway_schema_history WHERE success AND version<>'8' ORDER BY installed_rank"))
                         .isEqualTo(v7Checksums);
-                var discovery =
-                        new io.github.secureevidence.vault.evidence.EvidenceMetadataService(
-                                runtime, identities, manager);
-                org.springframework.security.core.context.SecurityContextHolder.getContext()
+                var discovery = new EvidenceMetadataService(runtime, identities, manager);
+                SecurityContextHolder.getContext()
                         .setAuthentication(
-                                org.springframework.security.authentication
-                                        .UsernamePasswordAuthenticationToken.authenticated(
+                                UsernamePasswordAuthenticationToken.authenticated(
                                         principal, null, principal.getAuthorities()));
                 try {
                     assertThat(discovery.detail(caseId, ready).id()).isEqualTo(ready);
                     assertThat(discovery.list(caseId, 100, null).items())
-                            .extracting(
-                                    io.github.secureevidence.vault.evidence.EvidenceMetadataService
-                                                    .Metadata
-                                            ::id)
+                            .extracting(EvidenceMetadataService.Metadata::id)
                             .containsExactly(ready);
                 } finally {
-                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                    SecurityContextHolder.clearContext();
                 }
                 assertThat(runtime.queryForMap("SELECT * FROM vault.evidence WHERE id=?", ready))
                         .isEqualTo(acquisitionBefore);
@@ -465,15 +465,14 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
                                         "SELECT * FROM vault.initial_custody ORDER BY evidence_id"))
                         .isEqualTo(custodyBefore);
                 assertThat(evidenceStorage.read(c.storageId(), 33)).isEqualTo(encrypted);
-                org.springframework.security.core.context.SecurityContextHolder.getContext()
+                SecurityContextHolder.getContext()
                         .setAuthentication(
-                                org.springframework.security.authentication
-                                        .UsernamePasswordAuthenticationToken.authenticated(
+                                UsernamePasswordAuthenticationToken.authenticated(
                                         principal, null, principal.getAuthorities()));
                 try {
                     assertThat(reads.verify(caseId, ready).outcome()).isEqualTo("VERIFIED");
                 } finally {
-                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                    SecurityContextHolder.clearContext();
                 }
             } finally {
                 command.execute("DROP DATABASE " + database);
@@ -483,8 +482,8 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
 
     // the shared context starts in whichever class runs first, so check a separate start
     @Test
-    void startupLogContainsNoSecrets(org.springframework.boot.test.system.CapturedOutput output) {
-        java.util.Map<String, Object> properties = new java.util.HashMap<>();
+    void startupLogContainsNoSecrets(CapturedOutput output) {
+        Map<String, Object> properties = new HashMap<>();
         properties.put("DB_URL", POSTGRES.getJdbcUrl());
         properties.put("DB_USERNAME", "runtime_test");
         properties.put("DB_PASSWORD", RUNTIME_PASSWORD);
@@ -495,8 +494,7 @@ class EvidenceVaultApplicationIT extends IntegrationTestBase {
         properties.put("VAULT_EVIDENCE_KEY_BASE64", EVIDENCE_KEY);
         properties.put("server.port", "0");
         try (var application =
-                new org.springframework.boot.builder.SpringApplicationBuilder(
-                                EvidenceVaultApplication.class)
+                new SpringApplicationBuilder(EvidenceVaultApplication.class)
                         .properties(properties)
                         .run()) {
             assertThat(application.isActive()).isTrue();

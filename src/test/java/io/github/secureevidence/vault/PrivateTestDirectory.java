@@ -1,7 +1,11 @@
 package io.github.secureevidence.vault;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.nio.file.attribute.*;
+import java.util.EnumSet;
+import java.util.List;
 
 /** Restrict generated test storage using the same OS mechanisms required in deployment. */
 public final class PrivateTestDirectory {
@@ -24,20 +28,19 @@ public final class PrivateTestDirectory {
                                 .getUserPrincipalLookupService()
                                 .lookupPrincipalByName(System.getProperty("user.name"));
                 acl.setAcl(
-                        java.util.List.of(
+                        List.of(
                                 AclEntry.newBuilder()
                                         .setType(AclEntryType.ALLOW)
                                         .setPrincipal(user)
-                                        .setPermissions(
-                                                java.util.EnumSet.allOf(AclEntryPermission.class))
+                                        .setPermissions(EnumSet.allOf(AclEntryPermission.class))
                                         .setFlags(
                                                 AclEntryFlag.FILE_INHERIT,
                                                 AclEntryFlag.DIRECTORY_INHERIT)
                                         .build()));
             }
             return directory;
-        } catch (java.io.IOException exception) {
-            throw new java.io.UncheckedIOException(exception);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
     }
 }

@@ -9,11 +9,15 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,6 +44,16 @@ public class EvidenceMetadataService {
     private static final String SELECT =
             "SELECT e.id,e.original_filename,e.received_at,e.submitted_by,e.byte_count,e.sha256,'READY' AS status "
                     + "FROM vault.evidence e JOIN vault.evidence_ingestion i ON i.evidence_id=e.id AND i.state='READY' WHERE e.case_id=?";
+    private static final String LIST_FIRST_PAGE = SELECT + " ORDER BY e.received_at,e.id LIMIT ?";
+    private static final String LIST_AFTER_CURSOR =
+            SELECT + " AND (e.received_at,e.id)>(?,?) ORDER BY e.received_at,e.id LIMIT ?";
+    private static final String LOCK_METADATA_AUTHORIZATION =
+            "SELECT vault.lock_evidence_metadata_authorization(?,?)";
+    private static final String INSERT_METADATA_EVENT =
+            """
+            INSERT INTO vault.evidence_metadata_event(id,actor_id,case_id,evidence_id,operation,outcome,returned_count) \
+            VALUES (?,?,?,?,?,?,?)\
+            """;
     private static final RowMapper<Metadata> MAPPER =
             (r, n) ->
                     new Metadata(
@@ -50,8 +64,7 @@ public class EvidenceMetadataService {
                             r.getLong("byte_count"),
                             r.getString("sha256"),
                             r.getString("status"));
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(EvidenceMetadataService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(EvidenceMetadataService.class);
     private final JdbcTemplate jdbc;
     private final IdentityService identities;
     private final TransactionTemplate transaction;
@@ -75,14 +88,9 @@ public class EvidenceMetadataService {
                     Cursor after = decode(caseId, cursor);
                     List<Metadata> rows =
                             after == null
-                                    ? jdbc.query(
-                                            SELECT + " ORDER BY e.received_at,e.id LIMIT ?",
-                                            MAPPER,
-                                            caseId,
-                                            limit + 1)
+                                    ? jdbc.query(LIST_FIRST_PAGE, MAPPER, caseId, limit + 1)
                                     : jdbc.query(
-                                            SELECT
-                                                    + " AND (e.received_at,e.id)>(?,?) ORDER BY e.received_at,e.id LIMIT ?",
+                                            LIST_AFTER_CURSOR,
                                             MAPPER,
                                             caseId,
                                             Timestamp.from(after.receivedAt),
@@ -121,7 +129,7 @@ public class EvidenceMetadataService {
                         boolean allowed =
                                 Boolean.TRUE.equals(
                                         jdbc.queryForObject(
-                                                "SELECT vault.lock_evidence_metadata_authorization(?,?)",
+                                                LOCK_METADATA_AUTHORIZATION,
                                                 Boolean.class,
                                                 caseId,
                                                 actor));
@@ -148,7 +156,7 @@ public class EvidenceMetadataService {
                                                             "Unexpected metadata decision");
                                         };
                         jdbc.update(
-                                "INSERT INTO vault.evidence_metadata_event(id,actor_id,case_id,evidence_id,operation,outcome,returned_count) VALUES (?,?,?,?,?,?,?)",
+                                INSERT_METADATA_EVENT,
                                 UUID.randomUUID(),
                                 actor,
                                 caseId,
@@ -160,8 +168,7 @@ public class EvidenceMetadataService {
                     });
             if (result.status != HttpStatus.OK) throw new ResponseStatusException(result.status);
             return result.body;
-        } catch (org.springframework.dao.DataAccessException
-                | org.springframework.transaction.TransactionException exception) {
+        } catch (DataAccessException | TransactionException exception) {
             LOG.error("Evidence metadata database or audit operation failed");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }

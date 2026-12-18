@@ -2,10 +2,17 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.Socket;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AuthenticationIT extends IntegrationTestBase {
     @Test
@@ -62,8 +69,8 @@ class AuthenticationIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void oversizedJsonIsRejectedWithoutPersisting(boolean paddingFirst) throws Exception {
         var users = seedIdentities();
         String owner = name(users, "investigator");
@@ -102,11 +109,11 @@ class AuthenticationIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"PUT,403", "PATCH,403", "DELETE,403", "POST,413"})
+    @ParameterizedTest
+    @CsvSource({"PUT,403", "PATCH,403", "DELETE,403", "POST,413"})
     void anonymousFormBodyIsRefusedWithoutWaitingForIt(String method, int expected)
             throws Exception {
-        try (var socket = new java.net.Socket("localhost", port)) {
+        try (var socket = new Socket("localhost", port)) {
             socket.setSoTimeout(5_000);
             // stays under tomcat's 2 MiB default, which would already refuse a larger POST
             socket.getOutputStream()
@@ -114,18 +121,17 @@ class AuthenticationIT extends IntegrationTestBase {
                             (method
                                             + " /api/cases HTTP/1.1\r\nHost: localhost\r\n"
                                             + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 2000000\r\n\r\na=1")
-                                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                                    .getBytes(StandardCharsets.US_ASCII));
             var reader =
-                    new java.io.BufferedReader(
-                            new java.io.InputStreamReader(
-                                    socket.getInputStream(),
-                                    java.nio.charset.StandardCharsets.US_ASCII));
+                    new BufferedReader(
+                            new InputStreamReader(
+                                    socket.getInputStream(), StandardCharsets.US_ASCII));
             assertThat(reader.readLine()).startsWith("HTTP/1.1 " + expected);
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"GET,/x", "POST,/x", "POST,/api/cases"})
+    @ParameterizedTest
+    @CsvSource({"GET,/x", "POST,/x", "POST,/api/cases"})
     void anonymousRequestsDoNotCreateSessions(String method, String path) throws Exception {
         try (var client = browser()) {
             var response =

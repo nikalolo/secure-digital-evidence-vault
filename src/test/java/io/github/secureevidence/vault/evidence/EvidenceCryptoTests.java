@@ -2,12 +2,16 @@ package io.github.secureevidence.vault.evidence;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
+import javax.crypto.AEADBadTagException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class EvidenceCryptoTests {
     static String randomKey() {
@@ -31,13 +35,13 @@ class EvidenceCryptoTests {
 
     @Test
     void sha256MatchesIndependentKnownVector() {
-        assertThat(EvidenceCrypto.sha256("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        assertThat(EvidenceCrypto.sha256("abc".getBytes(StandardCharsets.UTF_8)))
                 .isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     @Test
     void roundTripAndTamperingRejectBeforeReturningPlaintext() throws Exception {
-        byte[] bytes = "synthetic evidence".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] bytes = "synthetic evidence".getBytes(StandardCharsets.UTF_8);
         var e = evidence(bytes);
         var c = crypto.newContent();
         var encrypted = crypto.encrypt(e, c, bytes);
@@ -46,14 +50,14 @@ class EvidenceCryptoTests {
             var tampered = encrypted.clone();
             tampered[index] ^= 1;
             assertThatThrownBy(() -> crypto.decrypt(e, c, tampered))
-                    .isInstanceOf(java.security.GeneralSecurityException.class);
+                    .isInstanceOf(GeneralSecurityException.class);
         }
         assertThatThrownBy(
                         () -> crypto.decrypt(e, c, Arrays.copyOf(encrypted, encrypted.length - 1)))
-                .isInstanceOf(java.security.GeneralSecurityException.class);
+                .isInstanceOf(GeneralSecurityException.class);
         assertThatThrownBy(
                         () -> new EvidenceCrypto(c.keyId(), randomKey()).decrypt(e, c, encrypted))
-                .isInstanceOf(javax.crypto.AEADBadTagException.class);
+                .isInstanceOf(AEADBadTagException.class);
     }
 
     @Test
@@ -72,7 +76,7 @@ class EvidenceCryptoTests {
                         e.byteCount(),
                         e.sha256());
         assertThatThrownBy(() -> crypto.decrypt(changed, c, encrypted))
-                .isInstanceOf(javax.crypto.AEADBadTagException.class);
+                .isInstanceOf(AEADBadTagException.class);
         var changedName =
                 new Evidence(
                         e.id(),
@@ -83,7 +87,7 @@ class EvidenceCryptoTests {
                         e.byteCount(),
                         e.sha256());
         assertThatThrownBy(() -> crypto.decrypt(changedName, c, encrypted))
-                .isInstanceOf(javax.crypto.AEADBadTagException.class);
+                .isInstanceOf(AEADBadTagException.class);
     }
 
     @Test
@@ -117,7 +121,7 @@ class EvidenceCryptoTests {
 
     @Test
     void missingKeyFailsBeanStartupWithoutEchoingInput() {
-        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+        new ApplicationContextRunner()
                 .withBean(EvidenceCrypto.class)
                 .run(context -> assertThat(context).hasFailed());
     }

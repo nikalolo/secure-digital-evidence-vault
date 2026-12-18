@@ -18,6 +18,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 @ConditionalOnProperty(name = "vault.provision.enabled", havingValue = "true")
 public class IdentityProvisioning implements ApplicationRunner {
+    private static final String LOCK_IDENTITIES =
+            "LOCK TABLE vault.user_identity IN EXCLUSIVE MODE";
+    private static final String COUNT_IDENTITIES = "SELECT count(*) FROM vault.user_identity";
+    private static final String USERNAME_EXISTS =
+            "SELECT EXISTS(SELECT 1 FROM vault.user_identity WHERE username=?)";
+    private static final String INSERT_IDENTITY =
+            "INSERT INTO vault.user_identity(id,username,password_hash,role) VALUES (?,?,?,?)";
+    private static final String INSERT_PROVISIONED_EVENT =
+            """
+            INSERT INTO vault.security_event(id,actor_id,action,target_user_id) \
+            VALUES (?,?,'IDENTITY_PROVISIONED',?)\
+            """;
+
     private final Environment environment;
     private final Flyway flyway;
     private final PasswordEncoder encoder;
@@ -53,29 +66,16 @@ public class IdentityProvisioning implements ApplicationRunner {
         String hash = encoder.encode(password);
         new TransactionTemplate(new DataSourceTransactionManager(datasource))
                 .executeWithoutResult(status -> {
-                    jdbc.execute("LOCK TABLE vault.user_identity IN EXCLUSIVE MODE");
-                    if (jdbc.queryForObject("SELECT count(*) FROM vault.user_identity", Long.class)
-                                    == 0
+                    jdbc.execute(LOCK_IDENTITIES);
+                    if (jdbc.queryForObject(COUNT_IDENTITIES, Long.class) == 0
                             && role != Role.ADMIN)
                         throw new IllegalStateException("First provisioned identity must be ADMIN");
                     if (Boolean.TRUE.equals(
-                            jdbc.queryForObject(
-                                    "SELECT EXISTS(SELECT 1 FROM vault.user_identity WHERE username=?)",
-                                    Boolean.class,
-                                    username)))
+                            jdbc.queryForObject(USERNAME_EXISTS, Boolean.class, username)))
                         throw new IllegalStateException("Identity already exists; no changes made");
                     UUID id = UUID.randomUUID();
-                    jdbc.update(
-                            "INSERT INTO vault.user_identity(id,username,password_hash,role) VALUES (?,?,?,?)",
-                            id,
-                            username,
-                            hash,
-                            role.name());
-                    jdbc.update(
-                            "INSERT INTO vault.security_event(id,actor_id,action,target_user_id) VALUES (?,?,'IDENTITY_PROVISIONED',?)",
-                            UUID.randomUUID(),
-                            id,
-                            id);
+                    jdbc.update(INSERT_IDENTITY, id, username, hash, role.name());
+                    jdbc.update(INSERT_PROVISIONED_EVENT, UUID.randomUUID(), id, id);
                 });
         context.close();
     }

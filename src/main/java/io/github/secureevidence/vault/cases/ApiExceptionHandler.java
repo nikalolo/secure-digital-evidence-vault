@@ -3,6 +3,7 @@ package io.github.secureevidence.vault.cases;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -21,7 +22,7 @@ public class ApiExceptionHandler {
         MethodArgumentNotValidException.class,
         HttpMessageNotReadableException.class,
         MethodArgumentTypeMismatchException.class,
-        org.springframework.web.bind.MissingRequestHeaderException.class
+        MissingRequestHeaderException.class
     })
     public ResponseEntity<Void> invalidInput() {
         return ResponseEntity.badRequest().build();

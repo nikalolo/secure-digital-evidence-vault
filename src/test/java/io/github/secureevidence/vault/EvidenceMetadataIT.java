@@ -2,25 +2,55 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.secureevidence.vault.cases.CaseMembership;
+import io.github.secureevidence.vault.cases.CaseService;
+import io.github.secureevidence.vault.evidence.EvidenceCrypto;
+import io.github.secureevidence.vault.evidence.EvidenceMetadataService;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.sql.DriverManager;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.dao.DataAccessException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 class EvidenceMetadataIT extends IntegrationTestBase {
-    private record MetadataFixture(java.util.Map<String, UUID> users, String owner, UUID caseId) {}
+    private record MetadataFixture(Map<String, UUID> users, String owner, UUID caseId) {}
 
     private MetadataFixture metadataFixture() {
         var users = seedIdentities();
         String owner = name(users, "investigator");
-        var id = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        var id = new AtomicReference<UUID>();
         asUser(
                 owner,
                 () ->
                         id.set(
-                                context.getBean(
-                                                io.github.secureevidence.vault.cases.CaseService
-                                                        .class)
+                                context.getBean(CaseService.class)
                                         .create("Discovery", "Synthetic metadata fixture")
                                         .id()));
         return new MetadataFixture(users, owner, id.get());
@@ -30,7 +60,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         UUID id = UUID.randomUUID();
         // Database-only fixtures deliberately need no ciphertext: READY metadata
         // describes publication, not a fresh observation of byte integrity.
-        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+        new TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> {
                     UUID actor = f.users.get(f.owner);
                     runtimeJdbc.update(
@@ -39,10 +69,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                             f.caseId,
                             actor,
                             "metadata-" + id + ".bin",
-                            java.sql.Timestamp.from(
-                                    java.time.Instant.parse("2025-01-01T00:00:00.123456Z")),
-                            io.github.secureevidence.vault.evidence.EvidenceCrypto.sha256(
-                                    new byte[] {1}),
+                            Timestamp.from(Instant.parse("2025-01-01T00:00:00.123456Z")),
+                            EvidenceCrypto.sha256(new byte[] {1}),
                             UUID.randomUUID());
                     if (state.equals("ABSENT")) return;
                     runtimeJdbc.update(
@@ -72,18 +100,14 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         return id;
     }
 
-    private java.util.Map<String, Object> metadataJson(String value) {
-        return context.getBean(tools.jackson.databind.ObjectMapper.class)
-                .readValue(
-                        value,
-                        new tools.jackson.core.type.TypeReference<
-                                java.util.Map<String, Object>>() {});
+    private Map<String, Object> metadataJson(String value) {
+        return context.getBean(ObjectMapper.class)
+                .readValue(value, new TypeReference<Map<String, Object>>() {});
     }
 
     @SuppressWarnings("unchecked")
-    private java.util.List<java.util.Map<String, Object>> metadataItems(
-            java.util.Map<String, Object> page) {
-        return (java.util.List<java.util.Map<String, Object>>) page.get("items");
+    private List<Map<String, Object>> metadataItems(Map<String, Object> page) {
+        return (List<Map<String, Object>>) page.get("items");
     }
 
     private String metadataPath(UUID caseId) {
@@ -94,17 +118,15 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         asUser(
                 f.owner,
                 () ->
-                        context.getBean(io.github.secureevidence.vault.cases.CaseService.class)
+                        context.getBean(CaseService.class)
                                 .assign(
                                         f.caseId,
                                         f.users.get(user),
-                                        io.github.secureevidence.vault.cases.CaseMembership
-                                                .Responsibility.valueOf(responsibility)));
+                                        CaseMembership.Responsibility.valueOf(responsibility)));
     }
 
-    private java.util.Map<String, java.util.List<String>> evidenceSnapshot(
-            UUID caseId, UUID evidenceId) {
-        var snapshot = new java.util.HashMap<String, java.util.List<String>>();
+    private Map<String, List<String>> evidenceSnapshot(UUID caseId, UUID evidenceId) {
+        var snapshot = new HashMap<String, List<String>>();
         snapshot.put(
                 "evidence",
                 runtimeJdbc.queryForList(
@@ -118,7 +140,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                         String.class,
                         caseId));
         for (String table :
-                java.util.List.of(
+                List.of(
                         "evidence_content",
                         "evidence_ingestion",
                         "evidence_event",
@@ -139,9 +161,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         return snapshot;
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"MANAGER", "INVESTIGATOR", "ANALYST", "AUDITOR"})
+    @ParameterizedTest
+    @ValueSource(strings = {"MANAGER", "INVESTIGATOR", "ANALYST", "AUDITOR"})
     void metadataAuthorizedRolesReceiveOnlyPublicAcquisitionFields(String responsibility)
             throws Exception {
         var f = metadataFixture();
@@ -183,10 +204,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
             assertThat(row.get("receivedAt")).isEqualTo("2025-01-01T00:00:00.123456Z");
             assertThat(row.get("submittedBy")).isEqualTo(f.users.get(f.owner).toString());
             assertThat(((Number) row.get("byteCount")).longValue()).isEqualTo(1);
-            assertThat(row.get("sha256"))
-                    .isEqualTo(
-                            io.github.secureevidence.vault.evidence.EvidenceCrypto.sha256(
-                                    new byte[] {1}));
+            assertThat(row.get("sha256")).isEqualTo(EvidenceCrypto.sha256(new byte[] {1}));
             assertThat(row.get("status")).isEqualTo("READY");
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -223,7 +241,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
     @Test
     void metadataPaginationTraversesBeyondOneHundredWithStableTimestampTies() throws Exception {
         var f = metadataFixture();
-        var expected = new java.util.ArrayList<String>();
+        var expected = new ArrayList<String>();
         for (int n = 0; n < 105; n++) expected.add(metadataEvidence(f, "READY").toString());
         expected.sort(String::compareTo);
         try (var client = browser()) {
@@ -232,7 +250,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
             assertThat(metadataItems(metadataJson(first.body()))).hasSize(50);
             assertThat(api(client, f.owner, "GET", metadataPath(f.caseId), "", false).body())
                     .isEqualTo(first.body());
-            var actual = new java.util.ArrayList<String>();
+            var actual = new ArrayList<String>();
             String cursor = null;
             int pages = 0;
             do {
@@ -320,8 +338,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ParameterizedTest
+    @ValueSource(
             strings = {
                 "limit=0",
                 "limit=-1",
@@ -359,7 +377,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
     void metadataCursorRejectsWrongCaseVersionTimestampAndOversizedValues() throws Exception {
         var f = metadataFixture();
         var payloads =
-                java.util.List.of(
+                List.of(
                         "2|" + f.caseId + "|2025-01-01T00:00:00Z|" + UUID.randomUUID(),
                         "1|" + UUID.randomUUID() + "|2025-01-01T00:00:00Z|" + UUID.randomUUID(),
                         "1|" + f.caseId + "|+10000-01-01T00:00:00Z|" + UUID.randomUUID(),
@@ -368,10 +386,9 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         try (var client = browser()) {
             for (String value : payloads) {
                 String token =
-                        java.util.Base64.getUrlEncoder()
+                        Base64.getUrlEncoder()
                                 .withoutPadding()
-                                .encodeToString(
-                                        value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                .encodeToString(value.getBytes(StandardCharsets.UTF_8));
                 assertThat(
                                 api(
                                                 client,
@@ -401,8 +418,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         var f = metadataFixture();
         UUID id = metadataEvidence(f, "READY");
         try (var client = browser()) {
-            for (String path :
-                    java.util.List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id)) {
+            for (String path : List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id)) {
                 var response =
                         client.send(
                                 HttpRequest.newBuilder(uri(path)).GET().build(),
@@ -419,8 +435,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void metadataAdminIsDeniedEvenWithAnOldManagerMembership(boolean assigned) throws Exception {
         var f = metadataFixture();
         UUID id = metadataEvidence(f, "READY");
@@ -433,8 +449,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                             f.users.get(admin),
                             f.users.get(f.owner));
         try (var client = browser()) {
-            for (String path :
-                    java.util.List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id))
+            for (String path : List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id))
                 assertThat(api(client, admin, "GET", path, "", false).statusCode()).isEqualTo(404);
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -453,7 +468,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         UUID one = metadataEvidence(first, "READY"), two = metadataEvidence(second, "READY");
         try (var client = browser()) {
             for (String path :
-                    java.util.List.of(
+                    List.of(
                             metadataPath(second.caseId),
                             metadataPath(second.caseId) + "/" + two,
                             metadataPath(first.caseId) + "/" + two,
@@ -484,9 +499,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"revoked", "inactive", "role", "incompatible-membership"})
+    @ParameterizedTest
+    @ValueSource(strings = {"revoked", "inactive", "role", "incompatible-membership"})
     void metadataReloadsCurrentIdentityAndMembershipPolicy(String change) throws Exception {
         var f = metadataFixture();
         UUID id = metadataEvidence(f, "READY");
@@ -517,8 +531,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                                         f.caseId,
                                         f.users.get(f.owner));
             }
-            for (String path :
-                    java.util.List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id))
+            for (String path : List.of(metadataPath(f.caseId), metadataPath(f.caseId) + "/" + id))
                 assertThat(api(client, f.owner, "GET", path, "", false).statusCode())
                         .isEqualTo(change.equals("inactive") ? 401 : 404);
         }
@@ -529,7 +542,7 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         var f = metadataFixture();
         UUID ready = metadataEvidence(f, "READY");
         var hidden =
-                java.util.List.of(
+                List.of(
                         metadataEvidence(f, "STAGING"),
                         metadataEvidence(f, "FAILED"),
                         metadataEvidence(f, "ABSENT"));
@@ -563,16 +576,16 @@ class EvidenceMetadataIT extends IntegrationTestBase {
             UUID transfer = UUID.randomUUID();
             custody(f, f.owner, "REQUEST", transfer, f.users.get(analyst), 0, "Before metadata");
             var before = evidenceSnapshot(caseId, f.id);
-            byte[] ciphertext = java.nio.file.Files.readAllBytes(objectPath(f));
-            org.mockito.Mockito.clearInvocations(evidenceStorage, evidenceCrypto);
+            byte[] ciphertext = Files.readAllBytes(objectPath(f));
+            Mockito.clearInvocations(evidenceStorage, evidenceCrypto);
             var listing = api(f.client, f.owner, "GET", metadataPath(caseId), "", false);
             var detail =
                     api(f.client, f.owner, "GET", metadataPath(caseId) + "/" + f.id, "", false);
             assertThat(listing.statusCode()).isEqualTo(200);
             assertThat(detail.statusCode()).isEqualTo(200);
-            org.mockito.Mockito.verifyNoInteractions(evidenceStorage, evidenceCrypto);
+            Mockito.verifyNoInteractions(evidenceStorage, evidenceCrypto);
             assertThat(evidenceSnapshot(caseId, f.id)).isEqualTo(before);
-            assertThat(java.nio.file.Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
+            assertThat(Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
             assertThat(detail.body())
                     .doesNotContain(
                             "storageId",
@@ -591,11 +604,10 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"LIST", "DETAIL"})
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "DETAIL"})
     void metadataRequiredAuditFailureBlocksResponseAndRecovers(
-            String operation, org.springframework.boot.test.system.CapturedOutput output)
-            throws Exception {
+            String operation, CapturedOutput output) throws Exception {
         var f = metadataFixture();
         UUID id = metadataEvidence(f, "READY");
         var before = evidenceSnapshot(f.caseId, id);
@@ -625,17 +637,16 @@ class EvidenceMetadataIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"revocation", "actor-inactive", "actor-role"})
+    @ParameterizedTest
+    @ValueSource(strings = {"revocation", "actor-inactive", "actor-role"})
     void metadataPolicyLocksRemainHeldThroughAuditCommit(String change) throws Exception {
         var f = metadataFixture();
         UUID id = metadataEvidence(f, "READY");
         var policy = new MembershipFixture(f.caseId, f.users.get(f.owner), id, f.owner);
-        var checked = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        var readerPid = new java.util.concurrent.atomic.AtomicInteger();
-        org.mockito.Mockito.doAnswer(
+        var checked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var readerPid = new AtomicInteger();
+        Mockito.doAnswer(
                         invocation -> {
                             Object result = invocation.callRealMethod();
                             assertThat(result).isEqualTo(true);
@@ -643,20 +654,19 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                                     runtimeJdbc.queryForObject(
                                             "SELECT pg_backend_pid()", Integer.class));
                             checked.countDown();
-                            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                            if (!release.await(10, TimeUnit.SECONDS))
                                 throw new AssertionError("Metadata release timed out");
                             return result;
                         })
                 .when(runtimeJdbc)
                 .queryForObject(
-                        org.mockito.ArgumentMatchers.contains(
-                                "vault.lock_evidence_metadata_authorization"),
-                        org.mockito.ArgumentMatchers.eq(Boolean.class),
-                        org.mockito.ArgumentMatchers.any(Object[].class));
-        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+                        ArgumentMatchers.contains("vault.lock_evidence_metadata_authorization"),
+                        ArgumentMatchers.eq(Boolean.class),
+                        ArgumentMatchers.any(Object[].class));
+        try (var workers = Executors.newFixedThreadPool(2);
                 var writer = migrationJdbc().getDataSource().getConnection();
                 var monitor =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword())) {
@@ -672,16 +682,12 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                                         () ->
                                                 assertThat(
                                                                 context.getBean(
-                                                                                io.github
-                                                                                        .secureevidence
-                                                                                        .vault
-                                                                                        .evidence
-                                                                                        .EvidenceMetadataService
+                                                                                EvidenceMetadataService
                                                                                         .class)
                                                                         .detail(f.caseId, id)
                                                                         .id())
                                                         .isEqualTo(id)));
-                assertThat(checked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(checked.await(10, TimeUnit.SECONDS)).isTrue();
                 var mutation =
                         workers.submit(() -> {
                             mutateMembershipPolicy(writer, policy, change);
@@ -690,8 +696,8 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                 awaitDatabaseBlock(monitor, readerPid.get(), writerPid);
                 assertThat(mutation.isDone()).isFalse();
                 release.countDown();
-                read.get(10, java.util.concurrent.TimeUnit.SECONDS);
-                assertThat(mutation.get(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                read.get(10, TimeUnit.SECONDS);
+                assertThat(mutation.get(10, TimeUnit.SECONDS)).isTrue();
                 assertThat(
                                 runtimeJdbc.queryForObject(
                                         "SELECT count(*) FROM vault.evidence_metadata_event WHERE case_id=? AND outcome='ALLOWED'",
@@ -700,51 +706,45 @@ class EvidenceMetadataIT extends IntegrationTestBase {
                         .isEqualTo(1);
             } finally {
                 release.countDown();
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
         } finally {
             release.countDown();
-            org.mockito.Mockito.reset(runtimeJdbc);
+            Mockito.reset(runtimeJdbc);
         }
     }
 
     @Test
     void metadataServiceRejectsMissingAuthenticationAndAmbientTransactions() {
-        var service =
-                context.getBean(
-                        io.github.secureevidence.vault.evidence.EvidenceMetadataService.class);
-        org.springframework.security.core.context.SecurityContextHolder.clearContext();
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> service.list(UUID.randomUUID(), 50, null))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> service.detail(UUID.randomUUID(), UUID.randomUUID()))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        var transaction =
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        var service = context.getBean(EvidenceMetadataService.class);
+        SecurityContextHolder.clearContext();
+        Assertions.assertThatThrownBy(() -> service.list(UUID.randomUUID(), 50, null))
+                .isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThatThrownBy(() -> service.detail(UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+        var transaction = new TransactionTemplate(transactionManager);
+        Assertions.assertThatThrownBy(() ->
                         transaction.execute(status -> service.list(UUID.randomUUID(), 50, null)))
-                .isInstanceOf(
-                        org.springframework.transaction.IllegalTransactionStateException.class);
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
     void metadataDatabasePrivilegesAndHelperRemainRestricted() {
-        for (String privilege : java.util.List.of("UPDATE", "DELETE", "TRUNCATE")) {
+        for (String privilege : List.of("UPDATE", "DELETE", "TRUNCATE")) {
             assertThat(
                             runtimeJdbc.queryForObject(
                                     "SELECT has_table_privilege(current_user,'vault.evidence_metadata_event',?)",
                                     Boolean.class,
                                     privilege))
                     .isFalse();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.execute(
                                     privilege.equals("TRUNCATE")
                                             ? "TRUNCATE vault.evidence_metadata_event"
                                             : privilege.equals("DELETE")
                                                     ? "DELETE FROM vault.evidence_metadata_event"
                                                     : "UPDATE vault.evidence_metadata_event SET returned_count=0"))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                    .isInstanceOf(DataAccessException.class);
         }
         assertThat(
                         runtimeJdbc.queryForObject(
