@@ -34,7 +34,7 @@ test('verification keyboard all outcomes refresh CSRF use empty authenticated PO
     await go(page); await button(page).focus(); await page.keyboard.press('Enter')
     await expect(region(page).getByRole('status')).toContainText(`Completed observation: ${outcome}.`)
     await expect(region(page)).toContainText(outcome === 'VERIFIED' ? 'for this observation' : 'Integrity was not confirmed')
-    await expect(page.getByRole('region', { name: 'Evidence acquisition metadata' })).toContainText('READY — publication only')
+    await expect(page.getByRole('region', { name: 'Evidence acquisition metadata' })).toContainText('READY (publication only). A separate')
     expect(csrf).toBe(posts); await accessible(page)
     await navigateWithinApp(page, '/'); await page.unroute('**' + path)
   }
