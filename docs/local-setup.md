@@ -199,8 +199,9 @@ No certificates or CA are shipped. The browser refuses credential entry over
 HTTP; keep Secure cookies enabled and do not bypass certificate errors to sign in.
 Sign in as the synthetic investigator, create a case, and upload a small synthetic
 file. Case creation grants that investigator initial MANAGER responsibility.
-ADMIN is not an evidence-access shortcut. Custody transfers require the backend
-API or isolated lifecycle demo; the custody screen is a preview.
+ADMIN is not an evidence-access shortcut. Custody transfers need a second
+INVESTIGATOR or ANALYST with case access (see the provisioning note above); then
+they can be requested and answered on the [custody page](frontend-custody.md).
 
 Stop each host server with Ctrl+C. Close credential-bearing shells when finished;
 retain keys securely first if keeping the synthetic database/ciphertext. Frontend

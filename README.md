@@ -24,7 +24,7 @@ of legal admissibility.
 
 ## Stack and architecture
 
-Java 21, Spring Boot 4.1.2, Spring Security, Maven Wrapper 3.9.11, PostgreSQL
+Java 21, Spring Boot 4.2.0, Spring Security, Maven Wrapper 3.9.11, PostgreSQL
 17.11, Flyway, Docker Compose, Boot-managed JUnit 6, and Testcontainers.
 The interface uses React 19, TypeScript, Vite, and Playwright.
 
