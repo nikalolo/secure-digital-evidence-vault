@@ -3,6 +3,7 @@ package io.github.secureevidence.vault.evidence;
 import java.util.UUID;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/cases/{caseId}/evidence/{evidenceId}/custody")
@@ -42,9 +43,7 @@ public class CustodyController {
                     case "reject" -> "REJECT";
                     case "cancel" -> "CANCEL";
                     case "expire" -> "EXPIRE";
-                    default ->
-                            throw new org.springframework.web.server.ResponseStatusException(
-                                    HttpStatus.NOT_FOUND);
+                    default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 };
         return response(
                 service.execute(

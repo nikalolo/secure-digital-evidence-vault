@@ -2,11 +2,49 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariDataSource;
+import io.github.secureevidence.vault.evidence.Evidence;
+import io.github.secureevidence.vault.evidence.EvidenceContent;
+import io.github.secureevidence.vault.evidence.EvidenceCrypto;
+import io.github.secureevidence.vault.evidence.EvidenceReadService;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 class EvidenceReadIT extends IntegrationTestBase {
     private int readEvents(ReadFixture f, String outcome) {
@@ -18,8 +56,8 @@ class EvidenceReadIT extends IntegrationTestBase {
     }
 
     @Test
-    void downloadsExactAcquisitionAndVerifiesWithoutChangingEvidenceOrCustody(
-            org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+    void downloadsExactAcquisitionAndVerifiesWithoutChangingEvidenceOrCustody(CapturedOutput output)
+            throws Exception {
         try (var f = readable("sample.bin")) {
             var acquisition =
                     runtimeJdbc.queryForMap("SELECT * FROM vault.evidence WHERE id=?", f.id);
@@ -29,7 +67,7 @@ class EvidenceReadIT extends IntegrationTestBase {
             var content =
                     runtimeJdbc.queryForMap(
                             "SELECT * FROM vault.evidence_content WHERE evidence_id=?", f.id);
-            byte[] original = java.nio.file.Files.readAllBytes(objectPath(f));
+            byte[] original = Files.readAllBytes(objectPath(f));
             var response = download(f, f.owner);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).isEqualTo(f.bytes);
@@ -59,7 +97,7 @@ class EvidenceReadIT extends IntegrationTestBase {
             assertThat((byte[]) contentAfter.remove("nonce"))
                     .isEqualTo((byte[]) content.remove("nonce"));
             assertThat(contentAfter).isEqualTo(content);
-            assertThat(java.nio.file.Files.readAllBytes(objectPath(f))).isEqualTo(original);
+            assertThat(Files.readAllBytes(objectPath(f))).isEqualTo(original);
             assertThat(output.toString()).doesNotContain(EVIDENCE_KEY, LOGIN_PASSWORD, LOGIN_HASH);
         }
     }
@@ -162,8 +200,8 @@ class EvidenceReadIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"STAGING", "FAILED"})
+    @ParameterizedTest
+    @ValueSource(strings = {"STAGING", "FAILED"})
     void onlyReadyEvidenceCanBeRead(String state) throws Exception {
         try (var f = readable("sample.bin")) {
             // Simulate pre-existing interrupted acquisitions without weakening production triggers.
@@ -188,8 +226,8 @@ class EvidenceReadIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ParameterizedTest
+    @ValueSource(
             strings = {
                 "tag",
                 "ciphertext",
@@ -205,37 +243,36 @@ class EvidenceReadIT extends IntegrationTestBase {
             throws Exception {
         try (var f = readable("sample.bin")) {
             var path = objectPath(f);
-            byte[] original = java.nio.file.Files.readAllBytes(path);
+            byte[] original = Files.readAllBytes(path);
             String expected;
             switch (fault) {
                 case "tag", "ciphertext", "header", "truncate" -> {
                     byte[] changed = original.clone();
                     if (fault.equals("truncate"))
-                        changed = java.util.Arrays.copyOf(changed, changed.length - 1);
+                        changed = Arrays.copyOf(changed, changed.length - 1);
                     else
                         changed[
                                         fault.equals("header")
                                                 ? 0
                                                 : fault.equals("tag") ? changed.length - 1 : 16] ^=
                                 1;
-                    java.nio.file.Files.write(path, changed);
+                    Files.write(path, changed);
                     expected =
                             fault.equals("tag") || fault.equals("ciphertext")
                                     ? "AUTHENTICATION_FAILED"
                                     : "ERROR";
                 }
                 case "missing" -> {
-                    java.nio.file.Files.delete(path);
+                    Files.delete(path);
                     expected = "MISSING";
                 }
                 case "wrong-key" -> {
                     // Re-encrypt the same metadata under an unrelated ephemeral key.
                     var c = readContent(f);
                     var e = readEvidence(f);
-                    java.nio.file.Files.write(
+                    Files.write(
                             path,
-                            new io.github.secureevidence.vault.evidence.EvidenceCrypto(
-                                            c.keyId(), generatedEvidenceKey())
+                            new EvidenceCrypto(c.keyId(), generatedEvidenceKey())
                                     .encrypt(e, c, f.bytes));
                     expected = "AUTHENTICATION_FAILED";
                 }
@@ -254,7 +291,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                 case "digest" -> {
                     // A valid GCM object with the original AAD but different plaintext
                     // exercises the independent hash check (changing DB hash alone breaks AAD).
-                    java.nio.file.Files.write(path, validTagWithWrongPlaintext(f));
+                    Files.write(path, validTagWithWrongPlaintext(f));
                     expected = "MISMATCH";
                 }
                 default -> throw new AssertionError(fault);
@@ -282,11 +319,11 @@ class EvidenceReadIT extends IntegrationTestBase {
         }
     }
 
-    private io.github.secureevidence.vault.evidence.EvidenceContent readContent(ReadFixture f) {
+    private EvidenceContent readContent(ReadFixture f) {
         return runtimeJdbc.queryForObject(
                 "SELECT * FROM vault.evidence_content WHERE evidence_id=?",
                 (r, n) ->
-                        new io.github.secureevidence.vault.evidence.EvidenceContent(
+                        new EvidenceContent(
                                 r.getObject("storage_id", UUID.class),
                                 r.getInt("format_version"),
                                 r.getString("key_id"),
@@ -294,11 +331,11 @@ class EvidenceReadIT extends IntegrationTestBase {
                 f.id);
     }
 
-    private io.github.secureevidence.vault.evidence.Evidence readEvidence(ReadFixture f) {
+    private Evidence readEvidence(ReadFixture f) {
         return runtimeJdbc.queryForObject(
                 "SELECT * FROM vault.evidence WHERE id=?",
                 (r, n) ->
-                        new io.github.secureevidence.vault.evidence.Evidence(
+                        new Evidence(
                                 f.id,
                                 UUID.fromString(f.caseId),
                                 r.getObject("submitted_by", UUID.class),
@@ -312,11 +349,11 @@ class EvidenceReadIT extends IntegrationTestBase {
     private byte[] validTagWithWrongPlaintext(ReadFixture f) throws Exception {
         var e = readEvidence(f);
         var c = readContent(f);
-        var aad = new java.io.ByteArrayOutputStream();
-        var out = new java.io.DataOutputStream(aad);
+        var aad = new ByteArrayOutputStream();
+        var out = new DataOutputStream(aad);
         out.writeInt(1);
         for (String field :
-                java.util.List.of(
+                List.of(
                         e.id().toString(),
                         e.caseId().toString(),
                         e.submittedBy().toString(),
@@ -325,23 +362,22 @@ class EvidenceReadIT extends IntegrationTestBase {
                         e.sha256(),
                         c.storageId().toString(),
                         c.keyId())) {
-            byte[] encoded = field.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] encoded = field.getBytes(StandardCharsets.UTF_8);
             out.writeInt(encoded.length);
             out.write(encoded);
         }
         out.writeLong(e.byteCount());
         out.write(c.nonce());
         out.flush();
-        var cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        var cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(
-                javax.crypto.Cipher.ENCRYPT_MODE,
-                new javax.crypto.spec.SecretKeySpec(
-                        java.util.Base64.getDecoder().decode(EVIDENCE_KEY), "AES"),
-                new javax.crypto.spec.GCMParameterSpec(128, c.nonce()));
+                Cipher.ENCRYPT_MODE,
+                new SecretKeySpec(Base64.getDecoder().decode(EVIDENCE_KEY), "AES"),
+                new GCMParameterSpec(128, c.nonce()));
         cipher.updateAAD(aad.toByteArray());
         byte[] wrong = f.bytes.clone();
         wrong[0] ^= 1;
-        return java.nio.ByteBuffer.allocate(wrong.length + 32)
+        return ByteBuffer.allocate(wrong.length + 32)
                 .put(new byte[] {'E', 'V', 0, 1})
                 .put(c.nonce())
                 .put(cipher.doFinal(wrong))
@@ -359,15 +395,14 @@ class EvidenceReadIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"download", "verify"})
-    void initialReadPolicyReloadPoolExhaustionFailsClosed(
-            String operation, org.springframework.boot.test.system.CapturedOutput output)
+    @ParameterizedTest
+    @ValueSource(strings = {"download", "verify"})
+    void initialReadPolicyReloadPoolExhaustionFailsClosed(String operation, CapturedOutput output)
             throws Exception {
         try (var f = readable("sample.bin")) {
-            var before = new java.util.LinkedHashMap<String, java.util.List<String>>();
+            var before = new LinkedHashMap<String, List<String>>();
             for (String table :
-                    java.util.List.of(
+                    List.of(
                             "evidence",
                             "evidence_content",
                             "evidence_ingestion",
@@ -387,26 +422,21 @@ class EvidenceReadIT extends IntegrationTestBase {
                                 f.id));
             }
             var path = objectPath(f);
-            byte[] ciphertext = java.nio.file.Files.readAllBytes(path);
-            var pool =
-                    context.getBean(DataSource.class)
-                            .unwrap(com.zaxxer.hikari.HikariDataSource.class);
+            byte[] ciphertext = Files.readAllBytes(path);
+            var pool = context.getBean(DataSource.class).unwrap(HikariDataSource.class);
             assertThat(pool.getMaximumPoolSize()).isEqualTo(2);
             assertThat(pool.getConnectionTimeout()).isEqualTo(3000);
-            var failures = new java.util.concurrent.atomic.AtomicInteger();
+            var failures = new AtomicInteger();
             // Authentication uses the real DB first. Only the subsequent service policy
             // reload holds both connections, forcing a real, bounded acquisition timeout.
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 var authentication =
-                                        org.springframework.security.core.context
-                                                .SecurityContextHolder.getContext()
-                                                .getAuthentication();
+                                        SecurityContextHolder.getContext().getAuthentication();
                                 assertThat(authentication.isAuthenticated()).isTrue();
                                 assertThat(authentication.getName()).isEqualTo(f.owner);
                                 assertThat(
-                                                org.springframework.transaction.support
-                                                        .TransactionSynchronizationManager
+                                                TransactionSynchronizationManager
                                                         .isActualTransactionActive())
                                         .isFalse();
                                 try (var first = pool.getConnection();
@@ -415,10 +445,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                                             .isEqualTo(2);
                                     try {
                                         return invocation.callRealMethod();
-                                    } catch (
-                                            org.springframework.jdbc
-                                                            .CannotGetJdbcConnectionException
-                                                    exception) {
+                                    } catch (CannotGetJdbcConnectionException exception) {
                                         failures.incrementAndGet();
                                         throw exception;
                                     }
@@ -426,16 +453,13 @@ class EvidenceReadIT extends IntegrationTestBase {
                             })
                     .when(identities)
                     .current();
-            org.mockito.Mockito.clearInvocations(evidenceStorage, evidenceCrypto);
-            var delivery =
-                    org.mockito.Mockito.mock(
-                            io.github.secureevidence.vault.evidence.EvidenceReadService.Delivery
-                                    .class);
+            Mockito.clearInvocations(evidenceStorage, evidenceCrypto);
+            var delivery = Mockito.mock(EvidenceReadService.Delivery.class);
             try {
                 var token = api(f.client, f.owner, "GET", "/api/auth/csrf", "", false);
                 var request =
                         HttpRequest.newBuilder(uri(f.path(operation)))
-                                .timeout(java.time.Duration.ofSeconds(15))
+                                .timeout(Duration.ofSeconds(15))
                                 .header("Authorization", auth(f.owner, LOGIN_PASSWORD));
                 if (operation.equals("verify"))
                     request.header("X-CSRF-TOKEN", json(token.body(), "token"))
@@ -446,18 +470,16 @@ class EvidenceReadIT extends IntegrationTestBase {
                 assertThat(response.headers().firstValue("Content-Disposition")).isEmpty();
                 assertThat(response.body())
                         .doesNotContain(
-                                new String(f.bytes, java.nio.charset.StandardCharsets.ISO_8859_1),
+                                new String(f.bytes, StandardCharsets.ISO_8859_1),
                                 "VERIFIED",
                                 EVIDENCE_KEY,
                                 LOGIN_PASSWORD,
                                 LOGIN_HASH);
-                var reads =
-                        context.getBean(
-                                io.github.secureevidence.vault.evidence.EvidenceReadService.class);
+                var reads = context.getBean(EvidenceReadService.class);
                 asUser(
                         f.owner,
                         () ->
-                                org.assertj.core.api.Assertions.assertThatThrownBy(
+                                Assertions.assertThatThrownBy(
                                                 () -> {
                                                     if (operation.equals("download"))
                                                         reads.download(
@@ -469,8 +491,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                                                                 UUID.fromString(f.caseId), f.id);
                                                 })
                                         .isInstanceOfSatisfying(
-                                                org.springframework.web.server
-                                                        .ResponseStatusException.class,
+                                                ResponseStatusException.class,
                                                 exception ->
                                                         assertThat(
                                                                         exception
@@ -478,7 +499,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                                                                                 .value())
                                                                 .isEqualTo(503)));
                 assertThat(failures.get()).isEqualTo(2);
-                org.mockito.Mockito.verifyNoInteractions(delivery, evidenceStorage, evidenceCrypto);
+                Mockito.verifyNoInteractions(delivery, evidenceStorage, evidenceCrypto);
                 assertThat(output.toString())
                         .contains("Evidence read audit or database operation failed")
                         .doesNotContain(
@@ -488,7 +509,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                                 RUNTIME_PASSWORD,
                                 MIGRATION_PASSWORD);
             } finally {
-                org.mockito.Mockito.reset(identities);
+                Mockito.reset(identities);
             }
             for (var entry : before.entrySet()) {
                 String column = entry.getKey().equals("evidence") ? "id" : "evidence_id";
@@ -503,7 +524,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                                         f.id))
                         .isEqualTo(entry.getValue());
             }
-            assertThat(java.nio.file.Files.readAllBytes(path)).isEqualTo(ciphertext);
+            assertThat(Files.readAllBytes(path)).isEqualTo(ciphertext);
             assertThat(download(f, f.owner).body()).isEqualTo(f.bytes);
             assertThat(verify(f, true).body()).isEqualTo("{\"outcome\":\"VERIFIED\"}");
         }
@@ -524,23 +545,23 @@ class EvidenceReadIT extends IntegrationTestBase {
                         .execute("GRANT INSERT ON vault.evidence_read_event TO runtime_test");
             }
             assertThat(download(f, f.owner).body()).isEqualTo(f.bytes);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.update(
                                     "DELETE FROM vault.evidence_read_event WHERE evidence_id=?",
                                     f.id))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    .isInstanceOf(DataAccessException.class);
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.update(
                                     "UPDATE vault.evidence_read_event SET outcome='VERIFIED' WHERE evidence_id=?",
                                     f.id))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                    .isInstanceOf(DataAccessException.class);
         }
     }
 
     @Test
     void revocationAfterDecryptionBlocksReleaseAndAuditsDenial() throws Exception {
         try (var f = readable("sample.bin")) {
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 var result = invocation.callRealMethod();
                                 migrationJdbc()
@@ -551,13 +572,11 @@ class EvidenceReadIT extends IntegrationTestBase {
                                 return result;
                             })
                     .when(evidenceStorage)
-                    .read(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.anyInt());
+                    .read(ArgumentMatchers.any(), ArgumentMatchers.anyInt());
             try {
                 assertThat(download(f, f.owner).statusCode()).isEqualTo(404);
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
             assertThat(readEvents(f, "VERIFIED")).isEqualTo(1);
             assertThat(readEvents(f, "DENIED")).isEqualTo(1);
@@ -565,13 +584,13 @@ class EvidenceReadIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"database", "release"})
+    @ParameterizedTest
+    @ValueSource(strings = {"database", "release"})
     void finalReadAuditFailureRollsBackObservationAndReleaseAuthorization(String failure)
             throws Exception {
         try (var f = readable("sample.bin")) {
             if (failure.equals("database")) {
-                org.mockito.Mockito.doAnswer(
+                Mockito.doAnswer(
                                 invocation -> {
                                     var result = invocation.callRealMethod();
                                     migrationJdbc()
@@ -580,26 +599,22 @@ class EvidenceReadIT extends IntegrationTestBase {
                                     return result;
                                 })
                         .when(evidenceStorage)
-                        .read(
-                                org.mockito.ArgumentMatchers.any(),
-                                org.mockito.ArgumentMatchers.anyInt());
+                        .read(ArgumentMatchers.any(), ArgumentMatchers.anyInt());
             } else {
-                org.mockito.Mockito.doAnswer(
+                Mockito.doAnswer(
                                 invocation -> {
                                     Object[] parameters =
                                             (Object[]) invocation.getRawArguments()[1];
-                                    if (java.util.Arrays.asList(parameters)
-                                            .contains("RELEASE_AUTHORIZED"))
-                                        throw new org.springframework.dao
-                                                .DataAccessResourceFailureException(
+                                    if (Arrays.asList(parameters).contains("RELEASE_AUTHORIZED"))
+                                        throw new DataAccessResourceFailureException(
                                                 "Synthetic release audit failure");
                                     return invocation.callRealMethod();
                                 })
                         .when(runtimeJdbc)
                         .update(
-                                org.mockito.ArgumentMatchers.startsWith(
+                                ArgumentMatchers.startsWith(
                                         "INSERT INTO vault.evidence_read_event"),
-                                org.mockito.ArgumentMatchers.any(Object[].class));
+                                ArgumentMatchers.any(Object[].class));
             }
             try {
                 assertThat(download(f, f.owner).statusCode()).isEqualTo(503);
@@ -607,7 +622,7 @@ class EvidenceReadIT extends IntegrationTestBase {
                 assertThat(readEvents(f, "VERIFIED")).isZero();
                 assertThat(readEvents(f, "RELEASE_AUTHORIZED")).isZero();
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage, runtimeJdbc);
+                Mockito.reset(evidenceStorage, runtimeJdbc);
                 migrationJdbc()
                         .execute("GRANT INSERT ON vault.evidence_read_event TO runtime_test");
             }
@@ -617,18 +632,14 @@ class EvidenceReadIT extends IntegrationTestBase {
 
     @Test
     void readServiceRejectsAmbientTransactionsAndUnauthenticatedCalls() {
-        var service =
-                context.getBean(io.github.secureevidence.vault.evidence.EvidenceReadService.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> service.verify(UUID.randomUUID(), UUID.randomUUID()))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        var transaction =
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        var service = context.getBean(EvidenceReadService.class);
+        Assertions.assertThatThrownBy(() -> service.verify(UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+        var transaction = new TransactionTemplate(transactionManager);
+        Assertions.assertThatThrownBy(() ->
                         transaction.execute(
                                 status -> service.verify(UUID.randomUUID(), UUID.randomUUID())))
-                .isInstanceOf(
-                        org.springframework.transaction.IllegalTransactionStateException.class);
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
@@ -636,28 +647,26 @@ class EvidenceReadIT extends IntegrationTestBase {
             throws Exception {
         try (var f = readable("sample.bin");
                 var verificationClient = browser();
-                var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var workers = Executors.newFixedThreadPool(2)) {
             // Independent clients must not race cookie/CSRF session updates while testing read
             // admission.
             var verificationFixture =
                     new ReadFixture(verificationClient, f.owner, f.users, f.caseId, f.id, f.bytes);
-            var entered = new java.util.concurrent.CountDownLatch(2);
-            var release = new java.util.concurrent.CountDownLatch(1);
-            org.mockito.Mockito.doAnswer(
+            var entered = new CountDownLatch(2);
+            var release = new CountDownLatch(1);
+            Mockito.doAnswer(
                             invocation -> {
                                 entered.countDown();
-                                if (!release.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                                if (!release.await(15, TimeUnit.SECONDS))
                                     throw new AssertionError("Read release timeout");
                                 return invocation.callRealMethod();
                             })
                     .when(evidenceStorage)
-                    .read(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.anyInt());
+                    .read(ArgumentMatchers.any(), ArgumentMatchers.anyInt());
             var first = workers.submit(() -> download(f, f.owner));
             var second = workers.submit(() -> verify(verificationFixture, true));
             try {
-                boolean bothEntered = entered.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                boolean bothEntered = entered.await(15, TimeUnit.SECONDS);
                 if (!bothEntered) {
                     if (first.isDone())
                         assertThat(first.get().statusCode())
@@ -674,18 +683,15 @@ class EvidenceReadIT extends IntegrationTestBase {
                 release.countDown();
             }
             try {
-                assertThat(first.get(15, java.util.concurrent.TimeUnit.SECONDS).body())
-                        .isEqualTo(f.bytes);
-                assertThat(second.get(15, java.util.concurrent.TimeUnit.SECONDS).body())
+                assertThat(first.get(15, TimeUnit.SECONDS).body()).isEqualTo(f.bytes);
+                assertThat(second.get(15, TimeUnit.SECONDS).body())
                         .isEqualTo("{\"outcome\":\"VERIFIED\"}");
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
-            var service =
-                    context.getBean(
-                            io.github.secureevidence.vault.evidence.EvidenceReadService.class);
-            var delivering = new java.util.concurrent.CountDownLatch(2);
-            var finish = new java.util.concurrent.CountDownLatch(1);
+            var service = context.getBean(EvidenceReadService.class);
+            var delivering = new CountDownLatch(2);
+            var finish = new CountDownLatch(1);
             Runnable slow =
                     () ->
                             asUser(
@@ -697,51 +703,44 @@ class EvidenceReadIT extends IntegrationTestBase {
                                                     (filename, bytes) -> {
                                                         delivering.countDown();
                                                         try {
-                                                            if (!finish.await(
-                                                                    15,
-                                                                    java.util.concurrent.TimeUnit
-                                                                            .SECONDS))
-                                                                throw new java.io.IOException();
+                                                            if (!finish.await(15, TimeUnit.SECONDS))
+                                                                throw new IOException();
                                                         } catch (InterruptedException exception) {
                                                             Thread.currentThread().interrupt();
-                                                            throw new java.io.IOException();
+                                                            throw new IOException();
                                                         }
                                                     }));
             var a = workers.submit(slow);
             var b = workers.submit(slow);
             try {
-                assertThat(delivering.await(15, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(delivering.await(15, TimeUnit.SECONDS)).isTrue();
                 assertThat(download(f, f.owner).statusCode()).isEqualTo(503);
             } finally {
                 finish.countDown();
             }
-            a.get(15, java.util.concurrent.TimeUnit.SECONDS);
-            b.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            a.get(15, TimeUnit.SECONDS);
+            b.get(15, TimeUnit.SECONDS);
         } finally {
-            org.mockito.Mockito.reset(evidenceStorage);
+            Mockito.reset(evidenceStorage);
         }
     }
 
     @Test
-    void failedDeliveryAndPostReleaseAuditFailureAreNeverMisreported(
-            org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+    void failedDeliveryAndPostReleaseAuditFailureAreNeverMisreported(CapturedOutput output)
+            throws Exception {
         try (var f = readable("sample.bin")) {
-            var service =
-                    context.getBean(
-                            io.github.secureevidence.vault.evidence.EvidenceReadService.class);
+            var service = context.getBean(EvidenceReadService.class);
             asUser(
                     f.owner,
                     () ->
-                            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            Assertions.assertThatThrownBy(() ->
                                             service.download(
                                                     UUID.fromString(f.caseId),
                                                     f.id,
                                                     (filename, bytes) -> {
-                                                        throw new java.io.IOException();
+                                                        throw new IOException();
                                                     }))
-                                    .isInstanceOf(
-                                            org.springframework.web.server.ResponseStatusException
-                                                    .class));
+                                    .isInstanceOf(ResponseStatusException.class));
             assertThat(readEvents(f, "DELIVERY_FAILED")).isEqualTo(1);
             assertThat(readEvents(f, "SERVER_WRITE_COMPLETED")).isZero();
             asUser(

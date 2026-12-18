@@ -2,18 +2,57 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.secureevidence.vault.cases.DenialRecorder;
+import io.github.secureevidence.vault.evidence.Evidence;
+import io.github.secureevidence.vault.evidence.EvidenceContent;
+import io.github.secureevidence.vault.evidence.EvidenceCrypto;
+import io.github.secureevidence.vault.evidence.EvidenceIngestionService;
+import io.github.secureevidence.vault.identity.IdentityService;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 class EvidenceIngestionIT extends IntegrationTestBase {
     @Test
-    void authorizedIngestionPersistsHashCiphertextCustodyAndAudit(
-            org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+    void authorizedIngestionPersistsHashCiphertextCustodyAndAudit(CapturedOutput output)
+            throws Exception {
         var users = seedIdentities();
         String owner = name(users, "investigator");
-        byte[] bytes = "abc".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] bytes = "abc".getBytes(StandardCharsets.UTF_8);
         try (var client = browser()) {
             String caseId = create(client, owner);
             UUID retry = UUID.randomUUID();
@@ -48,27 +87,23 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                     runtimeJdbc.queryForMap(
                             "SELECT * FROM vault.evidence_content WHERE evidence_id=?", id);
             var content =
-                    new io.github.secureevidence.vault.evidence.EvidenceContent(
+                    new EvidenceContent(
                             (UUID) row.get("storage_id"),
                             1,
                             (String) row.get("key_id"),
                             (byte[]) row.get("nonce"));
             var evidence =
-                    new io.github.secureevidence.vault.evidence.Evidence(
+                    new Evidence(
                             id,
                             UUID.fromString(caseId),
                             users.get(owner),
                             "original.bin",
-                            java.time.Instant.parse(json(response.body(), "receivedAt")),
+                            Instant.parse(json(response.body(), "receivedAt")),
                             3,
                             json(response.body(), "sha256"));
             byte[] ciphertext = evidenceStorage.read(content.storageId(), 1056);
             assertThat(ciphertext).hasSize(35).isNotEqualTo(bytes);
-            assertThat(
-                            context.getBean(
-                                            io.github.secureevidence.vault.evidence.EvidenceCrypto
-                                                    .class)
-                                    .decrypt(evidence, content, ciphertext))
+            assertThat(context.getBean(EvidenceCrypto.class).decrypt(evidence, content, ciphertext))
                     .isEqualTo(bytes);
             var replay = upload(client, owner, caseId, "original.bin", retry, bytes, true);
             assertThat(replay.statusCode()).isEqualTo(201);
@@ -230,21 +265,15 @@ class EvidenceIngestionIT extends IntegrationTestBase {
             asUser(
                     owner,
                     () -> {
-                        var service =
-                                context.getBean(
-                                        io.github.secureevidence.vault.evidence
-                                                .EvidenceIngestionService.class);
+                        var service = context.getBean(EvidenceIngestionService.class);
                         for (String filename : new String[] {"", " ", "bad\u0000file", "bad\nfile"})
-                            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            Assertions.assertThatThrownBy(() ->
                                             service.ingest(
                                                     UUID.fromString(id),
                                                     UUID.randomUUID(),
                                                     filename,
-                                                    new java.io.ByteArrayInputStream(
-                                                            new byte[] {1})))
-                                    .isInstanceOf(
-                                            org.springframework.web.server.ResponseStatusException
-                                                    .class);
+                                                    new ByteArrayInputStream(new byte[] {1})))
+                                    .isInstanceOf(ResponseStatusException.class);
                     });
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -261,16 +290,13 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         String owner = name(users, "investigator");
         try (var client = browser()) {
             String id = create(client, owner);
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 invocation.callRealMethod();
-                                throw new java.io.IOException("synthetic write failure");
+                                throw new IOException("synthetic write failure");
                             })
                     .when(evidenceStorage)
-                    .write(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any());
+                    .write(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
             try {
                 assertThat(
                                 upload(
@@ -284,7 +310,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
             assertFailedIngestion(UUID.fromString(id));
         }
@@ -298,9 +324,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         assertThat(rows).hasSize(1);
         var row = rows.getFirst();
         assertThat(row.get("state")).isEqualTo("FAILED");
-        assertThat(
-                        java.nio.file.Files.exists(
-                                EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
+        assertThat(Files.exists(EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
                 .isFalse();
         assertThat(
                         runtimeJdbc.queryForObject(
@@ -322,20 +346,18 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         String owner = name(users, "investigator");
         try (var client = browser()) {
             String id = create(client, owner);
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 Object[] args = (Object[]) invocation.getRawArguments()[1];
-                                if (java.util.Arrays.asList(args).contains("READY"))
-                                    throw new org.springframework.dao
-                                            .DataAccessResourceFailureException(
+                                if (Arrays.asList(args).contains("READY"))
+                                    throw new DataAccessResourceFailureException(
                                             "synthetic audit failure");
                                 return invocation.callRealMethod();
                             })
                     .when(runtimeJdbc)
                     .update(
-                            org.mockito.ArgumentMatchers.startsWith(
-                                    "INSERT INTO vault.evidence_event"),
-                            org.mockito.ArgumentMatchers.any(Object[].class));
+                            ArgumentMatchers.startsWith("INSERT INTO vault.evidence_event"),
+                            ArgumentMatchers.any(Object[].class));
             try {
                 assertThat(
                                 upload(
@@ -349,7 +371,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
             assertFailedIngestion(UUID.fromString(id));
         }
@@ -393,7 +415,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         String owner = name(users, "investigator");
         try (var client = browser()) {
             String id = create(client, owner);
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 invocation.callRealMethod();
                                 migrationJdbc()
@@ -404,10 +426,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                 return null;
                             })
                     .when(evidenceStorage)
-                    .write(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any());
+                    .write(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
             try {
                 assertThat(
                                 upload(
@@ -421,7 +440,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(404);
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
             assertFailedIngestion(UUID.fromString(id));
             assertThat(
@@ -480,13 +499,9 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                             UUID.class,
                             readyId);
             byte[] readyBytes = evidenceStorage.read(readyStorage, 1056);
-            var interrupted = new java.util.ArrayList<UUID>();
+            var interrupted = new ArrayList<UUID>();
             for (int i = 0; i < 3; i++) {
-                var c =
-                        context.getBean(
-                                        io.github.secureevidence.vault.evidence.EvidenceCrypto
-                                                .class)
-                                .newContent();
+                var c = context.getBean(EvidenceCrypto.class).newContent();
                 interrupted.add(
                         stage(UUID.fromString(caseId), users.get(owner), c.storageId(), c.nonce()));
                 if (i > 0)
@@ -499,21 +514,16 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                             interrupted.getLast()));
             }
             var recovery =
-                    new io.github.secureevidence.vault.evidence.EvidenceIngestionService(
+                    new EvidenceIngestionService(
                             runtimeJdbc,
-                            context.getBean(
-                                    io.github.secureevidence.vault.identity.IdentityService.class),
-                            context.getBean(
-                                    io.github.secureevidence.vault.cases.DenialRecorder.class),
-                            context.getBean(
-                                    io.github.secureevidence.vault.evidence.EvidenceCrypto.class),
+                            context.getBean(IdentityService.class),
+                            context.getBean(DenialRecorder.class),
+                            context.getBean(EvidenceCrypto.class),
                             evidenceStorage,
-                            context.getBean(
-                                    org.springframework.transaction.PlatformTransactionManager
-                                            .class),
+                            context.getBean(PlatformTransactionManager.class),
                             1024,
                             2);
-            recovery.run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
+            recovery.run(new DefaultApplicationArguments(new String[0]));
             for (var id : interrupted) {
                 assertThat(
                                 runtimeJdbc.queryForObject(
@@ -532,8 +542,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                 "SELECT storage_id FROM vault.evidence_content WHERE evidence_id=?",
                                 UUID.class,
                                 id);
-                assertThat(java.nio.file.Files.exists(EVIDENCE_STORAGE.resolve(object + ".ev1")))
-                        .isFalse();
+                assertThat(Files.exists(EVIDENCE_STORAGE.resolve(object + ".ev1"))).isFalse();
             }
             assertThat(evidenceStorage.read(readyStorage, 1056)).isEqualTo(readyBytes);
             assertThat(
@@ -542,10 +551,8 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                     String.class,
                                     readyId))
                     .isEqualTo("READY");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                            recovery.run(
-                                    new org.springframework.boot.DefaultApplicationArguments(
-                                            new String[0])))
+            Assertions.assertThatThrownBy(
+                            () -> recovery.run(new DefaultApplicationArguments(new String[0])))
                     .isInstanceOf(IllegalStateException.class);
         }
     }
@@ -573,9 +580,8 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                         "DELETE FROM vault.evidence_event WHERE evidence_id=?",
                         "UPDATE vault.evidence_ingestion SET state='FAILED' WHERE evidence_id=?"
                     })
-                org.assertj.core.api.Assertions.assertThatThrownBy(
-                                () -> runtimeJdbc.update(sql, id))
-                        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                Assertions.assertThatThrownBy(() -> runtimeJdbc.update(sql, id))
+                        .isInstanceOf(DataAccessException.class);
             var existing =
                     runtimeJdbc.queryForMap(
                             "SELECT key_id,nonce FROM vault.evidence_content WHERE evidence_id=?",
@@ -588,14 +594,14 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                     users.get(owner),
                     "0".repeat(64),
                     UUID.randomUUID());
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.update(
                                     "INSERT INTO vault.evidence_content(evidence_id,storage_id,format_version,key_id,nonce) VALUES (?,?,1,?,?)",
                                     second,
                                     UUID.randomUUID(),
                                     existing.get("key_id"),
                                     existing.get("nonce")))
-                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                    .isInstanceOf(DataIntegrityViolationException.class);
         }
     }
 
@@ -608,7 +614,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         evidenceStorage.write(content.storageId(), preserved);
         try (var client = browser()) {
             String caseId = create(client, owner);
-            org.mockito.Mockito.doReturn(content).when(evidenceCrypto).newContent();
+            Mockito.doReturn(content).when(evidenceCrypto).newContent();
             try {
                 assertThat(
                                 upload(
@@ -622,7 +628,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(evidenceCrypto);
+                Mockito.reset(evidenceCrypto);
             }
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -636,20 +642,19 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                     Boolean.class,
                                     UUID.fromString(caseId)))
                     .isFalse();
-            newRecoveryService()
-                    .run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
+            newRecoveryService().run(new DefaultApplicationArguments(new String[0]));
             assertThat(evidenceStorage.read(content.storageId(), 1056)).isEqualTo(preserved);
         }
     }
 
-    private io.github.secureevidence.vault.evidence.EvidenceIngestionService newRecoveryService() {
-        return new io.github.secureevidence.vault.evidence.EvidenceIngestionService(
+    private EvidenceIngestionService newRecoveryService() {
+        return new EvidenceIngestionService(
                 runtimeJdbc,
-                context.getBean(io.github.secureevidence.vault.identity.IdentityService.class),
-                context.getBean(io.github.secureevidence.vault.cases.DenialRecorder.class),
+                context.getBean(IdentityService.class),
+                context.getBean(DenialRecorder.class),
                 evidenceCrypto,
                 evidenceStorage,
-                context.getBean(org.springframework.transaction.PlatformTransactionManager.class),
+                context.getBean(PlatformTransactionManager.class),
                 1024,
                 2);
     }
@@ -660,22 +665,20 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         String owner = name(users, "investigator");
         try (var client = browser()) {
             String caseId = create(client, owner);
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 Object[] args = (Object[]) invocation.getRawArguments()[1];
-                                if (java.util.Arrays.asList(args).contains("READY")
+                                if (Arrays.asList(args).contains("READY")
                                         || ((String) invocation.getArgument(0))
                                                 .contains("'FAILED'"))
-                                    throw new org.springframework.dao
-                                            .DataAccessResourceFailureException(
+                                    throw new DataAccessResourceFailureException(
                                             "synthetic unavailable audit");
                                 return invocation.callRealMethod();
                             })
                     .when(runtimeJdbc)
                     .update(
-                            org.mockito.ArgumentMatchers.startsWith(
-                                    "INSERT INTO vault.evidence_event"),
-                            org.mockito.ArgumentMatchers.any(Object[].class));
+                            ArgumentMatchers.startsWith("INSERT INTO vault.evidence_event"),
+                            ArgumentMatchers.any(Object[].class));
             try {
                 assertThat(
                                 upload(
@@ -689,19 +692,16 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
             var row =
                     runtimeJdbc.queryForMap(
                             "SELECT i.evidence_id,i.state,c.storage_id FROM vault.evidence_ingestion i JOIN vault.evidence_content c ON c.evidence_id=i.evidence_id JOIN vault.evidence e ON e.id=i.evidence_id WHERE e.case_id=?",
                             UUID.fromString(caseId));
             assertThat(row.get("state")).isEqualTo("STAGING");
-            assertThat(
-                            java.nio.file.Files.exists(
-                                    EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
+            assertThat(Files.exists(EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
                     .isTrue();
-            newRecoveryService()
-                    .run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
+            newRecoveryService().run(new DefaultApplicationArguments(new String[0]));
             assertFailedIngestion(UUID.fromString(caseId));
         }
     }
@@ -712,13 +712,13 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         String owner = name(users, "investigator");
         try (var client = browser()) {
             String caseId = create(client, owner);
-            org.mockito.Mockito.doReturn(1_000_000L)
+            Mockito.doReturn(1_000_000L)
                     .when(runtimeJdbc)
                     .queryForObject(
-                            org.mockito.ArgumentMatchers.eq(
+                            ArgumentMatchers.eq(
                                     "SELECT count(*) FROM vault.evidence_content WHERE key_id=?"),
-                            org.mockito.ArgumentMatchers.eq(Long.class),
-                            org.mockito.ArgumentMatchers.any(Object[].class));
+                            ArgumentMatchers.eq(Long.class),
+                            ArgumentMatchers.any(Object[].class));
             try {
                 assertThat(
                                 upload(
@@ -732,7 +732,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -752,33 +752,25 @@ class EvidenceIngestionIT extends IntegrationTestBase {
             asUser(
                     owner,
                     () -> {
-                        var service =
-                                context.getBean(
-                                        io.github.secureevidence.vault.evidence
-                                                .EvidenceIngestionService.class);
+                        var service = context.getBean(EvidenceIngestionService.class);
                         for (int i = 0; i < 3; i++) {
                             var broken =
-                                    new java.io.InputStream() {
+                                    new InputStream() {
                                         @Override
-                                        public int read() throws java.io.IOException {
-                                            throw new java.io.IOException(
-                                                    "synthetic disconnected client");
+                                        public int read() throws IOException {
+                                            throw new IOException("synthetic disconnected client");
                                         }
                                     };
-                            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            Assertions.assertThatThrownBy(() ->
                                             service.ingest(
                                                     UUID.fromString(caseId),
                                                     UUID.randomUUID(),
                                                     "sample.bin",
                                                     broken))
-                                    .isInstanceOf(
-                                            org.springframework.web.server.ResponseStatusException
-                                                    .class)
+                                    .isInstanceOf(ResponseStatusException.class)
                                     .satisfies(exception ->
                                             assertThat(
-                                                            ((org.springframework.web.server
-                                                                                    .ResponseStatusException)
-                                                                            exception)
+                                                            ((ResponseStatusException) exception)
                                                                     .getStatusCode()
                                                                     .value())
                                                     .isEqualTo(503));
@@ -808,11 +800,11 @@ class EvidenceIngestionIT extends IntegrationTestBase {
     void ambiguousFinalCommitPreservesReadyObjectAndCanBeReplayed() throws Exception {
         var users = seedIdentities();
         String owner = name(users, "investigator");
-        var finalizing = new java.util.concurrent.atomic.AtomicBoolean();
+        var finalizing = new AtomicBoolean();
         try (var client = browser()) {
             String caseId = create(client, owner);
             UUID retry = UUID.randomUUID();
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 var result = invocation.callRealMethod();
                                 finalizing.set(true);
@@ -820,20 +812,19 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                             })
                     .when(runtimeJdbc)
                     .update(
-                            org.mockito.ArgumentMatchers.startsWith(
+                            ArgumentMatchers.startsWith(
                                     "UPDATE vault.evidence_ingestion SET state='READY'"),
-                            org.mockito.ArgumentMatchers.any(Object[].class));
-            org.mockito.Mockito.doAnswer(
+                            ArgumentMatchers.any(Object[].class));
+            Mockito.doAnswer(
                             invocation -> {
                                 invocation.callRealMethod();
                                 if (finalizing.compareAndSet(true, false))
-                                    throw new org.springframework.transaction
-                                            .TransactionSystemException(
+                                    throw new TransactionSystemException(
                                             "synthetic lost commit acknowledgement");
                                 return null;
                             })
                     .when(transactionManager)
-                    .commit(org.mockito.ArgumentMatchers.any());
+                    .commit(ArgumentMatchers.any());
             try {
                 assertThat(
                                 upload(
@@ -847,16 +838,14 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(runtimeJdbc, transactionManager);
+                Mockito.reset(runtimeJdbc, transactionManager);
             }
             var row =
                     runtimeJdbc.queryForMap(
                             "SELECT i.state,c.storage_id,e.id FROM vault.evidence e JOIN vault.evidence_content c ON c.evidence_id=e.id JOIN vault.evidence_ingestion i ON i.evidence_id=e.id WHERE e.case_id=?",
                             UUID.fromString(caseId));
             assertThat(row.get("state")).isEqualTo("READY");
-            assertThat(
-                            java.nio.file.Files.exists(
-                                    EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
+            assertThat(Files.exists(EVIDENCE_STORAGE.resolve(row.get("storage_id") + ".ev1")))
                     .isTrue();
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -875,38 +864,36 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         var users = seedIdentities();
         String owner = name(users, "investigator");
         try (var client = browser();
-                var worker = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var worker = Executors.newSingleThreadExecutor()) {
             String caseId = create(client, owner);
             var service =
-                    new io.github.secureevidence.vault.evidence.EvidenceIngestionService(
+                    new EvidenceIngestionService(
                             runtimeJdbc,
-                            context.getBean(
-                                    io.github.secureevidence.vault.identity.IdentityService.class),
-                            context.getBean(
-                                    io.github.secureevidence.vault.cases.DenialRecorder.class),
+                            context.getBean(IdentityService.class),
+                            context.getBean(DenialRecorder.class),
                             evidenceCrypto,
                             evidenceStorage,
                             transactionManager,
                             1024,
                             1);
-            service.run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
-            var reading = new java.util.concurrent.CountDownLatch(1);
-            var release = new java.util.concurrent.CountDownLatch(1);
+            service.run(new DefaultApplicationArguments(new String[0]));
+            var reading = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
             var blocked =
-                    new java.io.InputStream() {
+                    new InputStream() {
                         private boolean done;
 
                         @Override
-                        public int read() throws java.io.IOException {
+                        public int read() throws IOException {
                             if (done) return -1;
                             done = true;
                             reading.countDown();
                             try {
-                                if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                                    throw new java.io.IOException("Timed out");
+                                if (!release.await(10, TimeUnit.SECONDS))
+                                    throw new IOException("Timed out");
                             } catch (InterruptedException exception) {
                                 Thread.currentThread().interrupt();
-                                throw new java.io.IOException("Interrupted");
+                                throw new IOException("Interrupted");
                             }
                             return 1;
                         }
@@ -922,29 +909,26 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                                     "first.bin",
                                                     blocked)));
             try {
-                assertThat(reading.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
                 asUser(
                         owner,
                         () ->
-                                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                                Assertions.assertThatThrownBy(() ->
                                                 service.ingest(
                                                         UUID.fromString(caseId),
                                                         UUID.randomUUID(),
                                                         "excess.bin",
-                                                        new java.io.InputStream() {
+                                                        new InputStream() {
                                                             @Override
                                                             public int read() {
                                                                 throw new AssertionError(
                                                                         "Excess body must not be read");
                                                             }
                                                         }))
-                                        .isInstanceOf(
-                                                org.springframework.web.server
-                                                        .ResponseStatusException.class)
+                                        .isInstanceOf(ResponseStatusException.class)
                                         .satisfies(exception ->
                                                 assertThat(
-                                                                ((org.springframework.web.server
-                                                                                        .ResponseStatusException)
+                                                                ((ResponseStatusException)
                                                                                 exception)
                                                                         .getStatusCode()
                                                                         .value())
@@ -952,7 +936,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
             } finally {
                 release.countDown();
             }
-            admitted.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            admitted.get(10, TimeUnit.SECONDS);
             assertThat(
                             runtimeJdbc.queryForObject(
                                     "SELECT count(*) FROM vault.evidence WHERE case_id=?",
@@ -964,39 +948,28 @@ class EvidenceIngestionIT extends IntegrationTestBase {
 
     @Test
     void evidenceServiceRejectsUnauthenticatedAndAmbientTransactionalCalls() {
-        var service =
-                context.getBean(
-                        io.github.secureevidence.vault.evidence.EvidenceIngestionService.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        var service = context.getBean(EvidenceIngestionService.class);
+        Assertions.assertThatThrownBy(() ->
                         service.ingest(
                                 UUID.randomUUID(),
                                 UUID.randomUUID(),
                                 "sample.bin",
-                                new java.io.ByteArrayInputStream(new byte[] {1})))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                                new ByteArrayInputStream(new byte[] {1})))
+                .isInstanceOf(AccessDeniedException.class);
         var transaction =
-                new org.springframework.transaction.support.TransactionTemplate(
-                        context.getBean(
-                                org.springframework.transaction.PlatformTransactionManager.class));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        Assertions.assertThatThrownBy(() ->
                         transaction.execute(status ->
                                 service.ingest(
                                         UUID.randomUUID(),
                                         UUID.randomUUID(),
                                         "sample.bin",
-                                        new java.io.ByteArrayInputStream(new byte[] {1}))))
-                .isInstanceOf(
-                        org.springframework.transaction.IllegalTransactionStateException.class);
+                                        new ByteArrayInputStream(new byte[] {1}))))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({
-        "READY,false",
-        "FAILED,false",
-        "STAGING,true",
-        "READY,true",
-        "FAILED,true"
-    })
+    @ParameterizedTest
+    @CsvSource({"READY,false", "FAILED,false", "STAGING,true", "READY,true", "FAILED,true"})
     void runtimeInsertGuardRejectsTerminalAndPreOwnedStates(String state, boolean owned)
             throws Exception {
         var users = seedIdentities();
@@ -1004,13 +977,13 @@ class EvidenceIngestionIT extends IntegrationTestBase {
         try (var client = browser()) {
             UUID caseId = UUID.fromString(create(client, owner));
             UUID evidence = insertAcquisition(runtimeJdbc, caseId, users.get(owner));
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.update(
                                     "INSERT INTO vault.evidence_ingestion(evidence_id,state,object_created) VALUES (?,?,?)",
                                     evidence,
                                     state,
                                     owned))
-                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                    .isInstanceOf(DataIntegrityViolationException.class);
             assertThat(
                             runtimeJdbc.queryForObject(
                                     "SELECT count(*) FROM vault.evidence_ingestion WHERE evidence_id=?",
@@ -1070,25 +1043,22 @@ class EvidenceIngestionIT extends IntegrationTestBase {
     void concurrentSameKeyRetryConflictsWhileStagingThenReplaysOneAcquisition() throws Exception {
         var users = seedIdentities();
         String owner = name(users, "investigator");
-        var writing = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
+        var writing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
         try (var client = browser();
-                var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var workers = Executors.newFixedThreadPool(2)) {
             String caseId = create(client, owner);
             UUID retry = UUID.randomUUID();
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 writing.countDown();
-                                if (!release.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                                if (!release.await(15, TimeUnit.SECONDS))
                                     throw new AssertionError("Timed out waiting to write");
                                 return invocation.callRealMethod();
                             })
                     .when(evidenceStorage)
-                    .write(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any());
-            java.util.concurrent.Future<HttpResponse<String>> first;
+                    .write(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
+            Future<HttpResponse<String>> first;
             try {
                 first =
                         workers.submit(() ->
@@ -1100,7 +1070,7 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         retry,
                                         new byte[] {1},
                                         true));
-                assertThat(writing.await(15, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(writing.await(15, TimeUnit.SECONDS)).isTrue();
                 var concurrent =
                         workers.submit(() ->
                                 upload(
@@ -1111,13 +1081,12 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         retry,
                                         new byte[] {1},
                                         true));
-                assertThat(concurrent.get(10, java.util.concurrent.TimeUnit.SECONDS).statusCode())
-                        .isEqualTo(409);
+                assertThat(concurrent.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(409);
             } finally {
                 release.countDown();
             }
             try {
-                var result = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                var result = first.get(10, TimeUnit.SECONDS);
                 assertThat(result.statusCode()).isEqualTo(201);
                 var replay =
                         upload(client, owner, caseId, "sample.bin", retry, new byte[] {1}, true);
@@ -1148,23 +1117,23 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                         Integer.class,
                                         id))
                         .isEqualTo(1);
-                org.mockito.Mockito.verify(evidenceStorage, org.mockito.Mockito.times(1))
+                Mockito.verify(evidenceStorage, Mockito.times(1))
                         .write(
-                                org.mockito.ArgumentMatchers.any(),
-                                org.mockito.ArgumentMatchers.any(),
-                                org.mockito.ArgumentMatchers.any());
+                                ArgumentMatchers.any(),
+                                ArgumentMatchers.any(),
+                                ArgumentMatchers.any());
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
         } finally {
             release.countDown();
-            org.mockito.Mockito.reset(evidenceStorage);
+            Mockito.reset(evidenceStorage);
         }
     }
 
     @Test
-    void partialCiphertextWriteFailureCleansOnlyFailedObjectAndPreservesReady(
-            org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+    void partialCiphertextWriteFailureCleansOnlyFailedObjectAndPreservesReady(CapturedOutput output)
+            throws Exception {
         var users = seedIdentities();
         String owner = name(users, "investigator");
         String marker = "synthetic-partial-" + UUID.randomUUID();
@@ -1187,31 +1156,28 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                             UUID.class,
                             readyId);
             byte[] original = evidenceStorage.read(object, 1056);
-            org.mockito.Mockito.doAnswer(
+            Mockito.doAnswer(
                             invocation -> {
                                 UUID id = invocation.getArgument(0);
                                 byte[] ciphertext = invocation.getArgument(1);
                                 Runnable created = invocation.getArgument(2);
                                 var path = EVIDENCE_STORAGE.resolve(id + ".ev1");
                                 try (var channel =
-                                        java.nio.channels.FileChannel.open(
+                                        FileChannel.open(
                                                 path,
-                                                java.nio.file.StandardOpenOption.CREATE_NEW,
-                                                java.nio.file.StandardOpenOption.WRITE,
-                                                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                                                StandardOpenOption.CREATE_NEW,
+                                                StandardOpenOption.WRITE,
+                                                LinkOption.NOFOLLOW_LINKS)) {
                                     created.run();
-                                    channel.write(java.nio.ByteBuffer.wrap(ciphertext, 0, 7));
+                                    channel.write(ByteBuffer.wrap(ciphertext, 0, 7));
                                     channel.force(true);
-                                    assertThat(java.nio.file.Files.size(path)).isEqualTo(7);
-                                    throw new java.io.IOException(
+                                    assertThat(Files.size(path)).isEqualTo(7);
+                                    throw new IOException(
                                             "Synthetic partial ciphertext write failure");
                                 }
                             })
                     .when(evidenceStorage)
-                    .write(
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any());
+                    .write(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
             try {
                 assertThat(
                                 upload(
@@ -1220,17 +1186,15 @@ class EvidenceIngestionIT extends IntegrationTestBase {
                                                 failedCase,
                                                 "sample.bin",
                                                 UUID.randomUUID(),
-                                                marker.getBytes(
-                                                        java.nio.charset.StandardCharsets.UTF_8),
+                                                marker.getBytes(StandardCharsets.UTF_8),
                                                 true)
                                         .statusCode())
                         .isEqualTo(503);
             } finally {
-                org.mockito.Mockito.reset(evidenceStorage);
+                Mockito.reset(evidenceStorage);
             }
             assertFailedIngestion(UUID.fromString(failedCase));
-            newRecoveryService()
-                    .run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
+            newRecoveryService().run(new DefaultApplicationArguments(new String[0]));
             assertThat(
                             runtimeJdbc.queryForObject(
                                     "SELECT state FROM vault.evidence_ingestion WHERE evidence_id=?",

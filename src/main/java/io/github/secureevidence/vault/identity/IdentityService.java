@@ -9,6 +9,9 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class IdentityService implements UserDetailsService {
+    private static final String FIND_BY_USERNAME =
+            "SELECT * FROM vault.user_identity WHERE username = ?";
+
     private final JdbcTemplate jdbc;
 
     public IdentityService(JdbcTemplate jdbc) {
@@ -19,7 +22,7 @@ public class IdentityService implements UserDetailsService {
     public UserDetails loadUserByUsername(String username) {
         return jdbc
                 .query(
-                        "SELECT * FROM vault.user_identity WHERE username = ?",
+                        FIND_BY_USERNAME,
                         (rs, n) ->
                                 new VaultPrincipal(
                                         rs.getObject("id", UUID.class),

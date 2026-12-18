@@ -1,5 +1,8 @@
 package io.github.secureevidence.vault.config;
 
+import io.github.secureevidence.vault.evidence.EvidenceReadAudit;
+import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.*;
 import org.springframework.core.annotation.Order;
@@ -20,11 +23,7 @@ public class SecurityConfiguration {
     @Bean
     @ConditionalOnWebApplication
     @Order(1)
-    SecurityFilterChain apiSecurity(
-            HttpSecurity http,
-            org.springframework.beans.factory.ObjectProvider<
-                            io.github.secureevidence.vault.evidence.EvidenceReadAudit>
-                    audits)
+    SecurityFilterChain apiSecurity(HttpSecurity http, ObjectProvider<EvidenceReadAudit> audits)
             throws Exception {
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(a ->
@@ -89,7 +88,7 @@ public class SecurityConfiguration {
     @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(a ->
-                        a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR)
+                        a.dispatcherTypeMatchers(DispatcherType.ERROR)
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, "/actuator/health")
                                 .permitAll()

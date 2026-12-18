@@ -2,37 +2,61 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.secureevidence.vault.evidence.CustodyService;
+import io.github.secureevidence.vault.evidence.EvidenceCrypto;
+import io.github.secureevidence.vault.evidence.PrivateEvidenceStorage;
+import io.github.secureevidence.vault.identity.IdentityService;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.awaitility.Awaitility;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@org.junit.jupiter.api.extension.ExtendWith(
-        org.springframework.boot.test.system.OutputCaptureExtension.class)
+@ExtendWith(OutputCaptureExtension.class)
 abstract class IntegrationTestBase {
     static final String RUNTIME_PASSWORD = UUID.randomUUID().toString();
 
     static final String MIGRATION_PASSWORD = UUID.randomUUID().toString();
 
-    static final java.nio.file.Path EVIDENCE_STORAGE = PrivateTestDirectory.create();
+    static final Path EVIDENCE_STORAGE = PrivateTestDirectory.create();
 
     static final String EVIDENCE_KEY = generatedEvidenceKey();
 
     static String generatedEvidenceKey() {
         byte[] bytes = new byte[32];
-        new java.security.SecureRandom().nextBytes(bytes);
-        return java.util.Base64.getEncoder().encodeToString(bytes);
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getEncoder().encodeToString(bytes);
     }
 
     static final PostgreSQLContainer POSTGRES =
@@ -57,20 +81,15 @@ abstract class IntegrationTestBase {
 
     @LocalServerPort int port;
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    org.springframework.jdbc.core.JdbcTemplate runtimeJdbc;
+    @MockitoSpyBean JdbcTemplate runtimeJdbc;
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    io.github.secureevidence.vault.evidence.PrivateEvidenceStorage evidenceStorage;
+    @MockitoSpyBean PrivateEvidenceStorage evidenceStorage;
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    io.github.secureevidence.vault.evidence.EvidenceCrypto evidenceCrypto;
+    @MockitoSpyBean EvidenceCrypto evidenceCrypto;
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @MockitoSpyBean PlatformTransactionManager transactionManager;
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    io.github.secureevidence.vault.identity.IdentityService identities;
+    @MockitoSpyBean IdentityService identities;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -91,15 +110,12 @@ abstract class IntegrationTestBase {
 
     static final String LOGIN_PASSWORD = UUID.randomUUID() + "!";
 
-    static final String LOGIN_HASH =
-            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12)
-                    .encode(LOGIN_PASSWORD);
+    static final String LOGIN_HASH = new BCryptPasswordEncoder(12).encode(LOGIN_PASSWORD);
 
-    java.util.Map<String, UUID> seedIdentities() {
-        var users = new java.util.HashMap<String, UUID>();
+    Map<String, UUID> seedIdentities() {
+        var users = new HashMap<String, UUID>();
         var jdbc =
-                new org.springframework.jdbc.core.JdbcTemplate(
-                        context.getBean(Flyway.class).getConfiguration().getDataSource());
+                new JdbcTemplate(context.getBean(Flyway.class).getConfiguration().getDataSource());
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         for (String role :
                 new String[] {"INVESTIGATOR", "ANALYST", "AUDITOR", "ADMIN", "DISABLED", "OTHER"}) {
@@ -117,21 +133,20 @@ abstract class IntegrationTestBase {
         return users;
     }
 
-    String name(java.util.Map<String, UUID> users, String prefix) {
+    String name(Map<String, UUID> users, String prefix) {
         return users.keySet().stream().filter(k -> k.startsWith(prefix)).findFirst().orElseThrow();
     }
 
     String auth(String username, String password) {
         return "Basic "
-                + java.util.Base64.getEncoder()
+                + Base64.getEncoder()
                         .encodeToString(
-                                (username + ":" + password)
-                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                (username + ":" + password).getBytes(StandardCharsets.UTF_8));
     }
 
     HttpClient browser() {
         return HttpClient.newBuilder()
-                .cookieHandler(new java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL))
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
                 .build();
     }
 
@@ -165,10 +180,7 @@ abstract class IntegrationTestBase {
     }
 
     String json(String body, String field) {
-        return context.getBean(tools.jackson.databind.ObjectMapper.class)
-                .readTree(body)
-                .get(field)
-                .asString();
+        return context.getBean(ObjectMapper.class).readTree(body).get(field).asString();
     }
 
     String create(HttpClient client, String username) throws Exception {
@@ -192,8 +204,7 @@ abstract class IntegrationTestBase {
 
     void assertNoCaseOrSuccessfulCreationAudit(UUID actor) {
         var jdbc =
-                new org.springframework.jdbc.core.JdbcTemplate(
-                        context.getBean(Flyway.class).getConfiguration().getDataSource());
+                new JdbcTemplate(context.getBean(Flyway.class).getConfiguration().getDataSource());
         assertThat(
                         jdbc.queryForObject(
                                 "SELECT count(*) FROM vault.investigation_case WHERE created_by=?",
@@ -214,9 +225,8 @@ abstract class IntegrationTestBase {
                 .isZero();
     }
 
-    org.springframework.jdbc.core.JdbcTemplate migrationJdbc() {
-        return new org.springframework.jdbc.core.JdbcTemplate(
-                context.getBean(Flyway.class).getConfiguration().getDataSource());
+    JdbcTemplate migrationJdbc() {
+        return new JdbcTemplate(context.getBean(Flyway.class).getConfiguration().getDataSource());
     }
 
     HttpResponse<String> upload(
@@ -244,30 +254,26 @@ abstract class IntegrationTestBase {
     }
 
     void asUser(String user, Runnable work) {
-        var principal =
-                context.getBean(io.github.secureevidence.vault.identity.IdentityService.class)
-                        .loadUserByUsername(user);
+        var principal = context.getBean(IdentityService.class).loadUserByUsername(user);
         var authentication =
-                org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-                        .authenticated(principal, null, principal.getAuthorities());
-        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                .setAuthentication(authentication);
+                UsernamePasswordAuthenticationToken.authenticated(
+                        principal, null, principal.getAuthorities());
+        SecurityContextHolder.getContext().setAuthentication(authentication);
         try {
             work.run();
         } finally {
-            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            SecurityContextHolder.clearContext();
         }
     }
 
-    UUID insertAcquisition(
-            org.springframework.jdbc.core.JdbcTemplate jdbc, UUID caseId, UUID actor) {
+    UUID insertAcquisition(JdbcTemplate jdbc, UUID caseId, UUID actor) {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO vault.evidence(id,case_id,submitted_by,original_filename,byte_count,sha256,request_id) VALUES (?,?,?,'invariant.bin',1,?,?)",
                 id,
                 caseId,
                 actor,
-                io.github.secureevidence.vault.evidence.EvidenceCrypto.sha256(new byte[] {1}),
+                EvidenceCrypto.sha256(new byte[] {1}),
                 UUID.randomUUID());
         return id;
     }
@@ -276,7 +282,7 @@ abstract class IntegrationTestBase {
     static final class ReadFixture implements AutoCloseable {
         final HttpClient client;
         final String owner;
-        final java.util.Map<String, UUID> users;
+        final Map<String, UUID> users;
         final String caseId;
         final UUID id;
         final byte[] bytes;
@@ -284,7 +290,7 @@ abstract class IntegrationTestBase {
         ReadFixture(
                 HttpClient client,
                 String owner,
-                java.util.Map<String, UUID> users,
+                Map<String, UUID> users,
                 String caseId,
                 UUID id,
                 byte[] bytes) {
@@ -334,7 +340,7 @@ abstract class IntegrationTestBase {
         return f.client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
-    java.nio.file.Path objectPath(ReadFixture f) {
+    Path objectPath(ReadFixture f) {
         return EVIDENCE_STORAGE.resolve(
                 runtimeJdbc.queryForObject(
                                 "SELECT storage_id FROM vault.evidence_content WHERE evidence_id=?",
@@ -355,20 +361,17 @@ abstract class IntegrationTestBase {
             UUID recipient,
             long version,
             String reason) {
-        var result = new java.util.concurrent.atomic.AtomicReference<String>();
+        var result = new AtomicReference<String>();
         asUser(
                 user,
                 () ->
                         result.set(
-                                context.getBean(
-                                                io.github.secureevidence.vault.evidence
-                                                        .CustodyService.class)
+                                context.getBean(CustodyService.class)
                                         .execute(
                                                 UUID.fromString(f.caseId),
                                                 f.id,
                                                 action,
-                                                new io.github.secureevidence.vault.evidence
-                                                        .CustodyService.Command(
+                                                new CustodyService.Command(
                                                         request, recipient, version, reason),
                                                 -1)));
         return result.get();
@@ -425,7 +428,7 @@ abstract class IntegrationTestBase {
         };
     }
 
-    void mutateMembershipPolicy(java.sql.Connection connection, MembershipFixture f, String change)
+    void mutateMembershipPolicy(Connection connection, MembershipFixture f, String change)
             throws Exception {
         try (var statement = connection.prepareStatement(membershipPolicyMutation(change))) {
             if (change.equals("revocation") || change.equals("manager-demotion")) {
@@ -436,7 +439,7 @@ abstract class IntegrationTestBase {
         }
     }
 
-    int backendPid(java.sql.Connection connection) throws Exception {
+    int backendPid(Connection connection) throws Exception {
         try (var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT pg_backend_pid()")) {
             assertThat(result.next()).isTrue();
@@ -444,10 +447,10 @@ abstract class IntegrationTestBase {
         }
     }
 
-    void awaitDatabaseBlock(java.sql.Connection monitor, int blocker, Integer waiter) {
-        org.awaitility.Awaitility.await()
-                .pollInterval(java.time.Duration.ofMillis(10))
-                .atMost(java.time.Duration.ofSeconds(3))
+    void awaitDatabaseBlock(Connection monitor, int blocker, Integer waiter) {
+        Awaitility.await()
+                .pollInterval(Duration.ofMillis(10))
+                .atMost(Duration.ofSeconds(3))
                 .until(() -> {
                     try (var statement =
                             monitor.prepareStatement(

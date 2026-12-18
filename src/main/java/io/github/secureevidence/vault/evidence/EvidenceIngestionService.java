@@ -3,8 +3,11 @@ package io.github.secureevidence.vault.evidence;
 import io.github.secureevidence.vault.cases.DenialRecorder;
 import io.github.secureevidence.vault.identity.*;
 import java.io.*;
+import java.sql.Timestamp;
 import java.util.*;
 import java.util.concurrent.Semaphore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -24,6 +27,85 @@ import org.springframework.web.server.ResponseStatusException;
         matchIfMissing = true)
 @Transactional(propagation = Propagation.NEVER)
 public class EvidenceIngestionService implements ApplicationRunner {
+    private static final String LOCK_REQUEST = "SELECT pg_advisory_xact_lock(?)";
+    private static final String FIND_PREVIOUS_ATTEMPT =
+            """
+            SELECT e.*,i.state \
+            FROM vault.evidence e \
+            JOIN vault.evidence_ingestion i ON i.evidence_id=e.id \
+            WHERE e.submitted_by=? \
+            AND e.request_id=?\
+            """;
+    private static final String LOCK_KEY_BUDGET = "SELECT pg_advisory_xact_lock(1,hashtext(?))";
+    private static final String COUNT_KEY_USES =
+            "SELECT count(*) FROM vault.evidence_content WHERE key_id=?";
+    private static final String INSERT_EVIDENCE =
+            """
+            INSERT INTO vault.evidence(id,case_id,submitted_by,original_filename,byte_count,sha256,request_id) \
+            VALUES (?,?,?,?,?,?,?) \
+            RETURNING received_at\
+            """;
+    private static final String INSERT_CONTENT =
+            """
+            INSERT INTO vault.evidence_content(evidence_id,storage_id,format_version,key_id,nonce) \
+            VALUES (?,?,?,?,?)\
+            """;
+    private static final String INSERT_INGESTION =
+            "INSERT INTO vault.evidence_ingestion(evidence_id) VALUES (?)";
+    private static final String MARK_OBJECT_CREATED =
+            """
+            UPDATE vault.evidence_ingestion SET object_created=true \
+            WHERE evidence_id=? \
+            AND state='STAGING' \
+            AND NOT object_created\
+            """;
+    private static final String INSERT_INITIAL_CUSTODY =
+            "INSERT INTO vault.initial_custody(evidence_id,custodian_id) VALUES (?,?)";
+    private static final String MARK_READY =
+            """
+            UPDATE vault.evidence_ingestion SET state='READY' \
+            WHERE evidence_id=? \
+            AND state='STAGING'\
+            """;
+    private static final String LOCK_INGESTION_AUTHORIZATION =
+            "SELECT vault.lock_ingestion_authorization(?,?)";
+    private static final String INSERT_EVENT =
+            """
+            INSERT INTO vault.evidence_event(id,evidence_id,case_id,actor_id,outcome) \
+            VALUES (?,?,?,?,?)\
+            """;
+    private static final String LOCK_STAGING_EVIDENCE =
+            """
+            SELECT e.* \
+            FROM vault.evidence e \
+            JOIN vault.evidence_ingestion i ON i.evidence_id=e.id \
+            WHERE e.id=? \
+            AND i.state='STAGING' \
+            FOR UPDATE OF i\
+            """;
+    private static final String INSERT_FAILED_EVENT =
+            """
+            INSERT INTO vault.evidence_event(id,evidence_id,case_id,actor_id,outcome,operation) \
+            VALUES (?,?,?,?,'FAILED',?)\
+            """;
+    private static final String MARK_FAILED =
+            "UPDATE vault.evidence_ingestion SET state='FAILED' WHERE evidence_id=?";
+    private static final String FIND_FAILED_OBJECT =
+            """
+            SELECT c.storage_id \
+            FROM vault.evidence_content c \
+            JOIN vault.evidence_ingestion i ON i.evidence_id=c.evidence_id \
+            WHERE c.evidence_id=? \
+            AND i.state='FAILED' \
+            AND i.object_created\
+            """;
+    private static final String LIST_STAGING =
+            "SELECT evidence_id FROM vault.evidence_ingestion WHERE state='STAGING'";
+    private static final String LIST_FAILED =
+            "SELECT evidence_id FROM vault.evidence_ingestion WHERE state='FAILED'";
+    private static final String COUNT_STAGING =
+            "SELECT count(*) FROM vault.evidence_ingestion WHERE state='STAGING'";
+
     private final JdbcTemplate jdbc;
     private final IdentityService identities;
     private final DenialRecorder denials;
@@ -33,8 +115,7 @@ public class EvidenceIngestionService implements ApplicationRunner {
     private final int maxBytes;
     private final Semaphore capacity;
     private volatile boolean ready;
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(EvidenceIngestionService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(EvidenceIngestionService.class);
 
     public EvidenceIngestionService(
             JdbcTemplate jdbc,
@@ -98,14 +179,10 @@ public class EvidenceIngestionService implements ApplicationRunner {
                         authorize(caseId, actor);
                         // Actor-scoped serialization prevents concurrent retry reservations.
                         jdbc.queryForList(
-                                "SELECT pg_advisory_xact_lock(?)",
+                                LOCK_REQUEST,
                                 actor.getMostSignificantBits()
                                         ^ requestId.getLeastSignificantBits());
-                        var previous =
-                                jdbc.queryForList(
-                                        "SELECT e.*,i.state FROM vault.evidence e JOIN vault.evidence_ingestion i ON i.evidence_id=e.id WHERE e.submitted_by=? AND e.request_id=?",
-                                        actor,
-                                        requestId);
+                        var previous = jdbc.queryForList(FIND_PREVIOUS_ATTEMPT, actor, requestId);
                         if (!previous.isEmpty()) {
                             var row = previous.getFirst();
                             if (!caseId.equals(row.get("case_id"))
@@ -120,27 +197,22 @@ public class EvidenceIngestionService implements ApplicationRunner {
                                             caseId,
                                             actor,
                                             filename,
-                                            ((java.sql.Timestamp) row.get("received_at"))
-                                                    .toInstant(),
+                                            ((Timestamp) row.get("received_at")).toInstant(),
                                             length,
                                             hash);
                             return new Attempt(original, true);
                         }
                         // A conservative per-key budget, serialized across reservations and
                         // restarts.
-                        jdbc.queryForList(
-                                "SELECT pg_advisory_xact_lock(1,hashtext(?))", content.keyId());
-                        if (jdbc.queryForObject(
-                                        "SELECT count(*) FROM vault.evidence_content WHERE key_id=?",
-                                        Long.class,
-                                        content.keyId())
+                        jdbc.queryForList(LOCK_KEY_BUDGET, content.keyId());
+                        if (jdbc.queryForObject(COUNT_KEY_USES, Long.class, content.keyId())
                                 >= 1_000_000)
                             throw new IllegalStateException(
                                     "Evidence key acquisition budget exhausted");
                         UUID id = UUID.randomUUID();
                         var acquired =
                                 jdbc.queryForObject(
-                                        "INSERT INTO vault.evidence(id,case_id,submitted_by,original_filename,byte_count,sha256,request_id) VALUES (?,?,?,?,?,?,?) RETURNING received_at",
+                                        INSERT_EVIDENCE,
                                         (r, n) ->
                                                 new Evidence(
                                                         id,
@@ -158,14 +230,13 @@ public class EvidenceIngestionService implements ApplicationRunner {
                                         hash,
                                         requestId);
                         jdbc.update(
-                                "INSERT INTO vault.evidence_content(evidence_id,storage_id,format_version,key_id,nonce) VALUES (?,?,?,?,?)",
+                                INSERT_CONTENT,
                                 id,
                                 content.storageId(),
                                 content.formatVersion(),
                                 content.keyId(),
                                 content.nonce());
-                        jdbc.update(
-                                "INSERT INTO vault.evidence_ingestion(evidence_id) VALUES (?)", id);
+                        jdbc.update(INSERT_INGESTION, id);
                         event(id, caseId, actor, "STAGING");
                         return new Attempt(acquired, false);
                     });
@@ -177,10 +248,7 @@ public class EvidenceIngestionService implements ApplicationRunner {
                     crypto.encrypt(evidence, content, plaintext),
                     () ->
                             transaction.executeWithoutResult(status -> {
-                                if (jdbc.update(
-                                                "UPDATE vault.evidence_ingestion SET object_created=true WHERE evidence_id=? AND state='STAGING' AND NOT object_created",
-                                                evidence.id())
-                                        != 1)
+                                if (jdbc.update(MARK_OBJECT_CREATED, evidence.id()) != 1)
                                     throw new IllegalStateException(
                                             "Evidence object creation not reserved");
                             }));
@@ -191,15 +259,10 @@ public class EvidenceIngestionService implements ApplicationRunner {
             Arrays.fill(checked, (byte) 0);
             transaction.executeWithoutResult(status -> {
                 authorize(caseId, actor);
-                jdbc.update(
-                        "INSERT INTO vault.initial_custody(evidence_id,custodian_id) VALUES (?,?)",
-                        evidence.id(),
-                        actor);
+                jdbc.update(INSERT_INITIAL_CUSTODY, evidence.id(), actor);
                 event(evidence.id(), caseId, actor, "READY");
-                if (jdbc.update(
-                                "UPDATE vault.evidence_ingestion SET state='READY' WHERE evidence_id=? AND state='STAGING'",
-                                evidence.id())
-                        != 1) throw new IllegalStateException("Evidence is not staged");
+                if (jdbc.update(MARK_READY, evidence.id()) != 1)
+                    throw new IllegalStateException("Evidence is not staged");
             });
             return evidence;
         } catch (ResponseStatusException exception) {
@@ -222,10 +285,7 @@ public class EvidenceIngestionService implements ApplicationRunner {
         boolean allowed =
                 Boolean.TRUE.equals(
                         jdbc.queryForObject(
-                                "SELECT vault.lock_ingestion_authorization(?,?)",
-                                Boolean.class,
-                                caseId,
-                                actor));
+                                LOCK_INGESTION_AUTHORIZATION, Boolean.class, caseId, actor));
         if (!allowed) throw new IngestionDenial(actor, caseId);
     }
 
@@ -242,13 +302,7 @@ public class EvidenceIngestionService implements ApplicationRunner {
     }
 
     private void event(UUID id, UUID caseId, UUID actor, String outcome) {
-        jdbc.update(
-                "INSERT INTO vault.evidence_event(id,evidence_id,case_id,actor_id,outcome) VALUES (?,?,?,?,?)",
-                UUID.randomUUID(),
-                id,
-                caseId,
-                actor,
-                outcome);
+        jdbc.update(INSERT_EVENT, UUID.randomUUID(), id, caseId, actor, outcome);
     }
 
     private void fail(UUID id) {
@@ -258,22 +312,17 @@ public class EvidenceIngestionService implements ApplicationRunner {
     private void fail(UUID id, boolean recovery) {
         try {
             transaction.executeWithoutResult(status -> {
-                var staged =
-                        jdbc.queryForList(
-                                "SELECT e.* FROM vault.evidence e JOIN vault.evidence_ingestion i ON i.evidence_id=e.id WHERE e.id=? AND i.state='STAGING' FOR UPDATE OF i",
-                                id);
+                var staged = jdbc.queryForList(LOCK_STAGING_EVIDENCE, id);
                 if (!staged.isEmpty()) {
                     var row = staged.getFirst();
                     jdbc.update(
-                            "INSERT INTO vault.evidence_event(id,evidence_id,case_id,actor_id,outcome,operation) VALUES (?,?,?,?,'FAILED',?)",
+                            INSERT_FAILED_EVENT,
                             UUID.randomUUID(),
                             id,
                             row.get("case_id"),
                             row.get("submitted_by"),
                             recovery ? "RECOVERY" : "INGESTION");
-                    jdbc.update(
-                            "UPDATE vault.evidence_ingestion SET state='FAILED' WHERE evidence_id=?",
-                            id);
+                    jdbc.update(MARK_FAILED, id);
                 }
             });
             cleanupFailed(id);
@@ -283,10 +332,7 @@ public class EvidenceIngestionService implements ApplicationRunner {
     }
 
     private void cleanupFailed(UUID id) throws IOException {
-        var objects =
-                jdbc.queryForList(
-                        "SELECT c.storage_id FROM vault.evidence_content c JOIN vault.evidence_ingestion i ON i.evidence_id=c.evidence_id WHERE c.evidence_id=? AND i.state='FAILED' AND i.object_created",
-                        id);
+        var objects = jdbc.queryForList(FIND_FAILED_OBJECT, id);
         for (var object : objects) storage.deleteFailed((UUID) object.get("storage_id"));
     }
 
@@ -295,18 +341,9 @@ public class EvidenceIngestionService implements ApplicationRunner {
         if (ready) throw new IllegalStateException("Recovery is startup-only");
         // Called before startup completes with the exclusive directory lock held. No live upload
         // exists.
-        for (var row :
-                jdbc.queryForList(
-                        "SELECT evidence_id FROM vault.evidence_ingestion WHERE state='STAGING'"))
-            fail((UUID) row.get("evidence_id"), true);
-        for (var row :
-                jdbc.queryForList(
-                        "SELECT evidence_id FROM vault.evidence_ingestion WHERE state='FAILED'"))
-            cleanupFailed((UUID) row.get("evidence_id"));
-        if (jdbc.queryForObject(
-                        "SELECT count(*) FROM vault.evidence_ingestion WHERE state='STAGING'",
-                        Long.class)
-                != 0)
+        for (var row : jdbc.queryForList(LIST_STAGING)) fail((UUID) row.get("evidence_id"), true);
+        for (var row : jdbc.queryForList(LIST_FAILED)) cleanupFailed((UUID) row.get("evidence_id"));
+        if (jdbc.queryForObject(COUNT_STAGING, Long.class) != 0)
             throw new IllegalStateException("Incomplete evidence reconciliation; refusing startup");
         ready = true;
     }

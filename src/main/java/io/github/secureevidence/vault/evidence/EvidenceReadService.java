@@ -6,12 +6,17 @@ import java.nio.file.NoSuchFileException;
 import java.security.GeneralSecurityException;
 import java.util.*;
 import java.util.concurrent.Semaphore;
+import javax.crypto.AEADBadTagException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.*;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,6 +28,18 @@ import org.springframework.web.server.ResponseStatusException;
         matchIfMissing = true)
 @Transactional(propagation = Propagation.NEVER)
 public class EvidenceReadService {
+    private static final String LOAD_SNAPSHOT =
+            """
+            SELECT e.*,i.state,c.storage_id,c.format_version,c.key_id,c.nonce \
+            FROM vault.evidence e \
+            LEFT JOIN vault.evidence_ingestion i ON i.evidence_id=e.id \
+            LEFT JOIN vault.evidence_content c ON c.evidence_id=e.id \
+            WHERE e.id=? \
+            AND e.case_id=?\
+            """;
+    private static final String LOCK_READ_AUTHORIZATION =
+            "SELECT vault.lock_evidence_read_authorization(?,?)";
+
     // Format V1 acquisitions have an absolute 16 MiB ingestion ceiling. A lower new
     // upload limit must not render previously acquired evidence unreadable.
     private static final int MAX_BYTES = 16777216;
@@ -33,8 +50,7 @@ public class EvidenceReadService {
     private final EvidenceReadAudit audit;
     private final TransactionTemplate transaction;
     private final Semaphore capacity;
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(EvidenceReadService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(EvidenceReadService.class);
 
     public EvidenceReadService(
             JdbcTemplate jdbc,
@@ -86,7 +102,7 @@ public class EvidenceReadService {
                         }
                         var rows =
                                 jdbc.query(
-                                        "SELECT e.*,i.state,c.storage_id,c.format_version,c.key_id,c.nonce FROM vault.evidence e LEFT JOIN vault.evidence_ingestion i ON i.evidence_id=e.id LEFT JOIN vault.evidence_content c ON c.evidence_id=e.id WHERE e.id=? AND e.case_id=?",
+                                        LOAD_SNAPSHOT,
                                         (r, n) ->
                                                 new Snapshot(
                                                         new Evidence(
@@ -146,7 +162,7 @@ public class EvidenceReadService {
                 outcome = "MISSING";
             } catch (EvidenceCrypto.DigestMismatchException exception) {
                 outcome = "MISMATCH";
-            } catch (javax.crypto.AEADBadTagException exception) {
+            } catch (AEADBadTagException exception) {
                 outcome = "AUTHENTICATION_FAILED";
             } catch (IOException | GeneralSecurityException exception) {
                 outcome = "ERROR";
@@ -188,8 +204,7 @@ public class EvidenceReadService {
             }
             completion(attempt, actor, caseId, evidenceId, "SERVER_WRITE_COMPLETED");
             return new Verification(outcome);
-        } catch (org.springframework.dao.DataAccessException
-                | org.springframework.transaction.TransactionException exception) {
+        } catch (DataAccessException | TransactionException exception) {
             LOG.error("Evidence read audit or database operation failed");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         } finally {
@@ -200,11 +215,7 @@ public class EvidenceReadService {
 
     private boolean authorized(UUID caseId, UUID actor) {
         return Boolean.TRUE.equals(
-                jdbc.queryForObject(
-                        "SELECT vault.lock_evidence_read_authorization(?,?)",
-                        Boolean.class,
-                        caseId,
-                        actor));
+                jdbc.queryForObject(LOCK_READ_AUTHORIZATION, Boolean.class, caseId, actor));
     }
 
     private void completion(

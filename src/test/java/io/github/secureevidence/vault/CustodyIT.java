@@ -2,15 +2,36 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.secureevidence.vault.evidence.CustodyService;
+import java.nio.file.Files;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.dao.DataAccessException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 class CustodyIT extends IntegrationTestBase {
     private void custodyError(Runnable work, int status) {
-        org.assertj.core.api.Assertions.assertThatThrownBy(work::run)
+        Assertions.assertThatThrownBy(work::run)
                 .isInstanceOfSatisfying(
-                        org.springframework.web.server.ResponseStatusException.class,
+                        ResponseStatusException.class,
                         exception ->
                                 assertThat(exception.getStatusCode().value()).isEqualTo(status));
     }
@@ -25,7 +46,7 @@ class CustodyIT extends IntegrationTestBase {
             var initial =
                     runtimeJdbc.queryForMap(
                             "SELECT * FROM vault.initial_custody WHERE evidence_id=?", f.id);
-            byte[] encrypted = java.nio.file.Files.readAllBytes(objectPath(f));
+            byte[] encrypted = Files.readAllBytes(objectPath(f));
             custody(f, f.owner, "REQUEST", id, f.users.get(analyst), 0, "Analysis responsibility");
             assertThat(custodian(f)).isEqualTo(f.users.get(f.owner));
             custody(f, f.owner, "REQUEST", id, f.users.get(analyst), 0, "Analysis responsibility");
@@ -55,14 +76,14 @@ class CustodyIT extends IntegrationTestBase {
                                     "SELECT * FROM vault.initial_custody WHERE evidence_id=?",
                                     f.id))
                     .isEqualTo(initial);
-            assertThat(java.nio.file.Files.readAllBytes(objectPath(f))).isEqualTo(encrypted);
+            assertThat(Files.readAllBytes(objectPath(f))).isEqualTo(encrypted);
             assertThat(download(f, analyst).body()).isEqualTo(f.bytes);
             assertThat(verify(f, true).body()).contains("VERIFIED");
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"REJECT", "CANCEL", "EXPIRE"})
+    @ParameterizedTest
+    @ValueSource(strings = {"REJECT", "CANCEL", "EXPIRE"})
     void custodyNonAcceptancePreservesOwnerAndTerminalState(String action) throws Exception {
         try (var f = readable("custody.bin")) {
             String analyst = recipient(f);
@@ -90,15 +111,13 @@ class CustodyIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"admin", "auditor", "other", "inactive", "revoked", "cross-case"})
+    @ParameterizedTest
+    @ValueSource(strings = {"admin", "auditor", "other", "inactive", "revoked", "cross-case"})
     void custodyDenialsAreCaseScopedAndPersisted(String fault) throws Exception {
         try (var f = readable("custody.bin")) {
             String analyst = recipient(f), actor = f.owner;
             UUID id = UUID.randomUUID();
-            if (java.util.Set.of("admin", "auditor", "other").contains(fault))
-                actor = name(f.users, fault);
+            if (Set.of("admin", "auditor", "other").contains(fault)) actor = name(f.users, fault);
             if (fault.equals("inactive"))
                 migrationJdbc()
                         .update(
@@ -131,7 +150,7 @@ class CustodyIT extends IntegrationTestBase {
                                         "Forbidden"),
                         404);
             } else if (fault.equals("inactive")) {
-                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                Assertions.assertThatThrownBy(() ->
                                 custody(
                                         f,
                                         f.owner,
@@ -140,8 +159,7 @@ class CustodyIT extends IntegrationTestBase {
                                         f.users.get(analyst),
                                         0,
                                         "Forbidden"))
-                        .isInstanceOf(
-                                org.springframework.security.access.AccessDeniedException.class);
+                        .isInstanceOf(AccessDeniedException.class);
             } else {
                 String denied = actor;
                 custodyError(
@@ -225,12 +243,11 @@ class CustodyIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"CANCEL", "REJECT", "EXPIRE", "REQUEST"})
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCEL", "REJECT", "EXPIRE", "REQUEST"})
     void custodyConcurrentTransitionsHaveExactlyOneWinner(String competing) throws Exception {
         try (var f = readable("custody.bin");
-                var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var workers = Executors.newFixedThreadPool(2)) {
             String analyst = recipient(f);
             UUID id = UUID.randomUUID();
             boolean requests = competing.equals("REQUEST");
@@ -240,13 +257,12 @@ class CustodyIT extends IntegrationTestBase {
                         .update(
                                 "UPDATE vault.custody_transfer SET expires_at=clock_timestamp()-interval '1 second' WHERE id=?",
                                 id);
-            var start = new java.util.concurrent.CountDownLatch(1);
-            var ready = new java.util.concurrent.CountDownLatch(2);
-            java.util.concurrent.Callable<Integer> first =
+            var start = new CountDownLatch(1);
+            var ready = new CountDownLatch(2);
+            Callable<Integer> first =
                     () -> {
                         ready.countDown();
-                        if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                            throw new AssertionError();
+                        if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError();
                         try {
                             custody(
                                     f,
@@ -257,15 +273,14 @@ class CustodyIT extends IntegrationTestBase {
                                     requests ? 0 : 1,
                                     "First");
                             return 200;
-                        } catch (org.springframework.web.server.ResponseStatusException exception) {
+                        } catch (ResponseStatusException exception) {
                             return exception.getStatusCode().value();
                         }
                     };
-            java.util.concurrent.Callable<Integer> second =
+            Callable<Integer> second =
                     () -> {
                         ready.countDown();
-                        if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                            throw new AssertionError();
+                        if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError();
                         try {
                             custody(
                                     f,
@@ -276,21 +291,18 @@ class CustodyIT extends IntegrationTestBase {
                                     requests ? 0 : 1,
                                     "Second");
                             return 200;
-                        } catch (org.springframework.web.server.ResponseStatusException exception) {
+                        } catch (ResponseStatusException exception) {
                             return exception.getStatusCode().value();
                         }
                     };
             var a = workers.submit(first);
             var b = workers.submit(second);
             try {
-                assertThat(ready.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
             } finally {
                 start.countDown();
             }
-            assertThat(
-                            java.util.List.of(
-                                    a.get(15, java.util.concurrent.TimeUnit.SECONDS),
-                                    b.get(15, java.util.concurrent.TimeUnit.SECONDS)))
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(200, 409);
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -308,7 +320,7 @@ class CustodyIT extends IntegrationTestBase {
             String analyst = recipient(f);
             UUID id = UUID.randomUUID();
             for (String table :
-                    java.util.List.of(
+                    List.of(
                             "custody_state",
                             "custody_transfer",
                             "custody_event",
@@ -322,9 +334,9 @@ class CustodyIT extends IntegrationTestBase {
                                         "vault." + table,
                                         "vault." + table))
                         .isFalse();
-                org.assertj.core.api.Assertions.assertThatThrownBy(
+                Assertions.assertThatThrownBy(
                                 () -> runtimeJdbc.update("DELETE FROM vault." + table))
-                        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                        .isInstanceOf(DataAccessException.class);
             }
             var migration = migrationJdbc();
             migration.execute(
@@ -436,8 +448,8 @@ class CustodyIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"STAGING", "FAILED"})
+    @ParameterizedTest
+    @ValueSource(strings = {"STAGING", "FAILED"})
     void custodyRequiresReadyEvidence(String state) throws Exception {
         try (var f = readable("custody.bin")) {
             String analyst = recipient(f);
@@ -482,8 +494,8 @@ class CustodyIT extends IntegrationTestBase {
             String analyst = recipient(f);
             UUID id = UUID.randomUUID();
             custody(f, f.owner, "REQUEST", id, f.users.get(analyst), 0, "Request");
-            var attempted = new java.util.concurrent.atomic.AtomicInteger();
-            org.mockito.Mockito.doAnswer(
+            var attempted = new AtomicInteger();
+            Mockito.doAnswer(
                             invocation -> {
                                 var result = invocation.callRealMethod();
                                 // The real function has completed but its enclosing transaction has
@@ -495,19 +507,18 @@ class CustodyIT extends IntegrationTestBase {
                                         var statement = connection.createStatement()) {
                                     statement.execute("SET lock_timeout='100ms'");
                                     for (UUID actor :
-                                            java.util.List.of(
-                                                    f.users.get(f.owner), f.users.get(analyst))) {
-                                        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                                            List.of(f.users.get(f.owner), f.users.get(analyst))) {
+                                        Assertions.assertThatThrownBy(() ->
                                                         statement.executeUpdate(
                                                                 "UPDATE vault.user_identity SET active=false WHERE id='"
                                                                         + actor
                                                                         + "'"))
                                                 .isInstanceOfSatisfying(
-                                                        java.sql.SQLException.class,
+                                                        SQLException.class,
                                                         exception ->
                                                                 assertThat(exception.getSQLState())
                                                                         .isEqualTo("55P03"));
-                                        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                                        Assertions.assertThatThrownBy(() ->
                                                         statement.executeUpdate(
                                                                 "UPDATE vault.case_membership SET active=false WHERE case_id='"
                                                                         + f.caseId
@@ -515,7 +526,7 @@ class CustodyIT extends IntegrationTestBase {
                                                                         + actor
                                                                         + "'"))
                                                 .isInstanceOfSatisfying(
-                                                        java.sql.SQLException.class,
+                                                        SQLException.class,
                                                         exception ->
                                                                 assertThat(exception.getSQLState())
                                                                         .isEqualTo("55P03"));
@@ -526,12 +537,12 @@ class CustodyIT extends IntegrationTestBase {
                             })
                     .when(runtimeJdbc)
                     .queryForMap(
-                            org.mockito.ArgumentMatchers.contains("vault.custody_operation"),
-                            org.mockito.ArgumentMatchers.any(Object[].class));
+                            ArgumentMatchers.contains("vault.custody_operation"),
+                            ArgumentMatchers.any(Object[].class));
             try {
                 custody(f, analyst, "ACCEPT", id, null, 1, "Accept");
             } finally {
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
             assertThat(attempted.get()).isEqualTo(2);
             assertThat(custodian(f)).isEqualTo(f.users.get(analyst));
@@ -547,23 +558,20 @@ class CustodyIT extends IntegrationTestBase {
 
     @Test
     void custodyServiceRejectsAmbientTransactionsAndMissingAuthentication() {
-        var service = context.getBean(io.github.secureevidence.vault.evidence.CustodyService.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        var service = context.getBean(CustodyService.class);
+        Assertions.assertThatThrownBy(() ->
                         service.execute(UUID.randomUUID(), UUID.randomUUID(), "HISTORY", null, -1))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        var tx =
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                .isInstanceOf(AccessDeniedException.class);
+        var tx = new TransactionTemplate(transactionManager);
+        Assertions.assertThatThrownBy(() ->
                         tx.execute(status ->
                                 service.execute(
                                         UUID.randomUUID(), UUID.randomUUID(), "HISTORY", null, -1)))
-                .isInstanceOf(
-                        org.springframework.transaction.IllegalTransactionStateException.class);
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"STAGING", "FAILED", "incorrect-user", "immediate"})
+    @ParameterizedTest
+    @ValueSource(strings = {"STAGING", "FAILED", "incorrect-user", "immediate"})
     void runtimeInitialCustodyCannotCommitWithoutValidPublication(String fault) throws Exception {
         try (var f = readable("publication.bin")) {
             UUID actor = f.users.get(f.owner),
@@ -588,7 +596,7 @@ class CustodyIT extends IntegrationTestBase {
             var readAudit =
                     runtimeJdbc.queryForList(
                             "SELECT * FROM vault.evidence_read_event WHERE evidence_id=?", f.id);
-            byte[] ciphertext = java.nio.file.Files.readAllBytes(objectPath(f));
+            byte[] ciphertext = Files.readAllBytes(objectPath(f));
             try (var connection = context.getBean(DataSource.class).getConnection()) {
                 connection.setAutoCommit(false);
                 try (var insert =
@@ -610,7 +618,7 @@ class CustodyIT extends IntegrationTestBase {
                         assertThat(rows.next()).isTrue();
                         assertThat(rows.getInt(1)).isEqualTo(1);
                     }
-                    org.assertj.core.api.Assertions.assertThatThrownBy(
+                    Assertions.assertThatThrownBy(
                                     () -> {
                                         if (fault.equals("immediate"))
                                             try (var statement = connection.createStatement()) {
@@ -619,7 +627,7 @@ class CustodyIT extends IntegrationTestBase {
                                         else connection.commit();
                                     })
                             .isInstanceOfSatisfying(
-                                    java.sql.SQLException.class,
+                                    SQLException.class,
                                     exception ->
                                             assertThat(exception.getSQLState()).isEqualTo("23514"));
                 } finally {
@@ -627,7 +635,7 @@ class CustodyIT extends IntegrationTestBase {
                 }
             }
             for (String table :
-                    java.util.List.of(
+                    List.of(
                             "initial_custody",
                             "custody_state",
                             "custody_transfer",
@@ -653,7 +661,7 @@ class CustodyIT extends IntegrationTestBase {
                                     "SELECT * FROM vault.evidence_read_event WHERE evidence_id=?",
                                     f.id))
                     .isEqualTo(readAudit);
-            assertThat(java.nio.file.Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
+            assertThat(Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
             assertThat(download(f, f.owner).body()).isEqualTo(f.bytes);
         }
     }
@@ -661,10 +669,10 @@ class CustodyIT extends IntegrationTestBase {
     @Test
     void acceptanceRechecksWallClockAfterBlockedRequesterPolicyLock() throws Exception {
         try (var f = readable("deadline.bin");
-                var workers = java.util.concurrent.Executors.newSingleThreadExecutor();
+                var workers = Executors.newSingleThreadExecutor();
                 var blocker = migrationJdbc().getDataSource().getConnection();
                 var monitor =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword())) {
@@ -673,7 +681,7 @@ class CustodyIT extends IntegrationTestBase {
             custody(f, f.owner, "REQUEST", id, f.users.get(analyst), 0, "Request");
             var acquisition =
                     runtimeJdbc.queryForMap("SELECT * FROM vault.evidence WHERE id=?", f.id);
-            byte[] ciphertext = java.nio.file.Files.readAllBytes(objectPath(f));
+            byte[] ciphertext = Files.readAllBytes(objectPath(f));
             blocker.setAutoCommit(false);
             try (var lock =
                     blocker.prepareStatement(
@@ -699,13 +707,13 @@ class CustodyIT extends IntegrationTestBase {
                         try {
                             custody(f, analyst, "ACCEPT", id, null, 1, "Accept");
                             return 200;
-                        } catch (org.springframework.web.server.ResponseStatusException exception) {
+                        } catch (ResponseStatusException exception) {
                             return exception.getStatusCode().value();
                         }
                     });
             try {
                 boolean waiting = false;
-                long bound = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
+                long bound = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
                 while (System.nanoTime() < bound && !waiting) {
                     try (var query =
                             monitor.prepareStatement(
@@ -754,7 +762,7 @@ class CustodyIT extends IntegrationTestBase {
             } finally {
                 blocker.commit();
             }
-            assertThat(acceptance.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(409);
+            assertThat(acceptance.get(10, TimeUnit.SECONDS)).isEqualTo(409);
             assertThat(custodian(f)).isEqualTo(f.users.get(f.owner));
             assertThat(
                             runtimeJdbc.queryForObject(
@@ -782,7 +790,7 @@ class CustodyIT extends IntegrationTestBase {
                     .isEqualTo(1);
             assertThat(runtimeJdbc.queryForMap("SELECT * FROM vault.evidence WHERE id=?", f.id))
                     .isEqualTo(acquisition);
-            assertThat(java.nio.file.Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
+            assertThat(Files.readAllBytes(objectPath(f))).isEqualTo(ciphertext);
         }
     }
 }

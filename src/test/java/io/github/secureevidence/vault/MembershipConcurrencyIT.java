@@ -2,22 +2,41 @@ package io.github.secureevidence.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariDataSource;
+import io.github.secureevidence.vault.cases.CaseMembership;
+import io.github.secureevidence.vault.cases.CaseService;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.dao.DataAccessException;
+import org.springframework.web.server.ResponseStatusException;
 
 class MembershipConcurrencyIT extends IntegrationTestBase {
     private MembershipFixture membershipFixture() {
         var users = seedIdentities();
         String owner = name(users, "investigator");
-        var created = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        var created = new AtomicReference<UUID>();
         asUser(
                 owner,
                 () ->
                         created.set(
-                                context.getBean(
-                                                io.github.secureevidence.vault.cases.CaseService
-                                                        .class)
+                                context.getBean(CaseService.class)
                                         .create("Membership race", "Synthetic policy fixture")
                                         .id()));
         return new MembershipFixture(
@@ -25,18 +44,14 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
     }
 
     private int grantMembership(MembershipFixture f) {
-        var result = new java.util.concurrent.atomic.AtomicInteger(201);
+        var result = new AtomicInteger(201);
         asUser(
                 f.owner,
                 () -> {
                     try {
-                        context.getBean(io.github.secureevidence.vault.cases.CaseService.class)
-                                .assign(
-                                        f.caseId,
-                                        f.target,
-                                        io.github.secureevidence.vault.cases.CaseMembership
-                                                .Responsibility.ANALYST);
-                    } catch (org.springframework.web.server.ResponseStatusException exception) {
+                        context.getBean(CaseService.class)
+                                .assign(f.caseId, f.target, CaseMembership.Responsibility.ANALYST);
+                    } catch (ResponseStatusException exception) {
                         result.set(exception.getStatusCode().value());
                     }
                 });
@@ -80,10 +95,10 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                 Integer.class,
                                 f.target))
                 .isZero();
-        try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var workers = Executors.newSingleThreadExecutor();
                 var blocker = migrationJdbc().getDataSource().getConnection();
                 var monitor =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword())) {
@@ -107,7 +122,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                 LOGIN_HASH);
                 assertThat(grant.isDone()).isFalse();
                 blocker.commit();
-                assertThat(grant.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(400);
+                assertThat(grant.get(10, TimeUnit.SECONDS)).isEqualTo(400);
                 assertMembershipOutcome(f, 0, 0);
             } finally {
                 blocker.rollback();
@@ -149,10 +164,10 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                         + definition.substring(lockingEnd);
         migration.execute(instrumented);
         try {
-            try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try (var workers = Executors.newSingleThreadExecutor();
                     var blocker = migration.getDataSource().getConnection();
                     var monitor =
-                            java.sql.DriverManager.getConnection(
+                            DriverManager.getConnection(
                                     POSTGRES.getJdbcUrl(),
                                     POSTGRES.getUsername(),
                                     POSTGRES.getPassword())) {
@@ -172,7 +187,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                             f.actor);
                     assertThat(grant.isDone()).isFalse();
                     blocker.commit();
-                    assertThat(grant.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(403);
+                    assertThat(grant.get(10, TimeUnit.SECONDS)).isEqualTo(403);
                     assertMembershipOutcome(f, 0, 1);
                 } finally {
                     blocker.rollback();
@@ -212,8 +227,8 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
         assertMembershipOutcome(f, 0, 0);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ParameterizedTest
+    @ValueSource(
             strings = {
                 "revocation",
                 "actor-inactive",
@@ -224,10 +239,10 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
             })
     void membershipPolicyMutationCommittingFirstDeniesBlockedGrant(String change) throws Exception {
         var f = membershipFixture();
-        try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var workers = Executors.newSingleThreadExecutor();
                 var writer = migrationJdbc().getDataSource().getConnection();
                 var monitor =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword())) {
@@ -238,7 +253,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                 awaitDatabaseBlock(monitor, backendPid(writer), null);
                 assertThat(grant.isDone()).isFalse();
                 writer.commit();
-                assertThat(grant.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertThat(grant.get(10, TimeUnit.SECONDS))
                         .isEqualTo(change.startsWith("target") ? 400 : 403);
                 assertMembershipOutcome(f, 0, change.startsWith("target") ? 0 : 1);
             } finally {
@@ -247,8 +262,8 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ParameterizedTest
+    @ValueSource(
             strings = {
                 "revocation",
                 "actor-inactive",
@@ -259,12 +274,12 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
             })
     void membershipFinalPolicyLocksHoldUntilGrantAndAuditCommit(String change) throws Exception {
         var f = membershipFixture();
-        var checked = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        var grantPid = new java.util.concurrent.atomic.AtomicInteger();
+        var checked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var grantPid = new AtomicInteger();
         // Instrument only after the real database helper has evaluated and locked policy.
         // Neither authorization nor PostgreSQL's locking behavior is mocked.
-        org.mockito.Mockito.doAnswer(
+        Mockito.doAnswer(
                         invocation -> {
                             Object result = invocation.callRealMethod();
                             assertThat(result).isEqualTo(200);
@@ -272,20 +287,19 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                     runtimeJdbc.queryForObject(
                                             "SELECT pg_backend_pid()", Integer.class));
                             checked.countDown();
-                            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                            if (!release.await(10, TimeUnit.SECONDS))
                                 throw new AssertionError("Grant release timed out");
                             return result;
                         })
                 .when(runtimeJdbc)
                 .queryForObject(
-                        org.mockito.ArgumentMatchers.contains(
-                                "vault.lock_membership_grant_authorization"),
-                        org.mockito.ArgumentMatchers.eq(Integer.class),
-                        org.mockito.ArgumentMatchers.any(Object[].class));
-        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+                        ArgumentMatchers.contains("vault.lock_membership_grant_authorization"),
+                        ArgumentMatchers.eq(Integer.class),
+                        ArgumentMatchers.any(Object[].class));
+        try (var workers = Executors.newFixedThreadPool(2);
                 var writer = migrationJdbc().getDataSource().getConnection();
                 var monitor =
-                        java.sql.DriverManager.getConnection(
+                        DriverManager.getConnection(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword())) {
@@ -294,7 +308,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                     statement.execute("SET statement_timeout='10s'");
                 }
                 var grant = workers.submit(() -> grantMembership(f));
-                assertThat(checked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(checked.await(10, TimeUnit.SECONDS)).isTrue();
                 int writerPid = backendPid(writer);
                 var mutation =
                         workers.submit(() -> {
@@ -314,16 +328,16 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                 assertThat(mutation.isDone()).isFalse();
                 assertMembershipOutcome(f, 0, 0);
                 release.countDown();
-                assertThat(grant.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
-                assertThat(mutation.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1);
+                assertThat(grant.get(10, TimeUnit.SECONDS)).isEqualTo(201);
+                assertThat(mutation.get(10, TimeUnit.SECONDS)).isEqualTo(1);
                 assertMembershipOutcome(f, 1, 0);
             } finally {
                 release.countDown();
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
         } finally {
             release.countDown();
-            org.mockito.Mockito.reset(runtimeJdbc);
+            Mockito.reset(runtimeJdbc);
         }
     }
 
@@ -337,8 +351,8 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
         migration.execute(
                 "CREATE TRIGGER fail_membership_insert BEFORE INSERT ON vault.case_membership FOR EACH ROW EXECUTE FUNCTION vault.fail_membership_insert()");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> grantMembership(f))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            Assertions.assertThatThrownBy(() -> grantMembership(f))
+                    .isInstanceOf(DataAccessException.class);
             assertMembershipOutcome(f, 0, 0);
         } finally {
             migration.execute("DROP TRIGGER fail_membership_insert ON vault.case_membership");
@@ -358,37 +372,33 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
             throws Exception {
         var users = seedIdentities();
         String first = name(users, "investigator"), second = name(users, "other");
-        var service = context.getBean(io.github.secureevidence.vault.cases.CaseService.class);
-        var cases = new java.util.ArrayList<UUID>();
-        for (String owner : java.util.List.of(first, second))
+        var service = context.getBean(CaseService.class);
+        var cases = new ArrayList<UUID>();
+        for (String owner : List.of(first, second))
             asUser(owner, () -> cases.add(service.create("Reciprocal", "Synthetic").id()));
-        var pool =
-                context.getBean(DataSource.class).unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        var pool = context.getBean(DataSource.class).unwrap(HikariDataSource.class);
         assertThat(pool.getMaximumPoolSize()).isEqualTo(2);
         var timeouts =
-                context.getBean(io.micrometer.core.instrument.MeterRegistry.class)
-                        .get("hikaricp.connections.timeout")
-                        .counter();
+                context.getBean(MeterRegistry.class).get("hikaricp.connections.timeout").counter();
         double before = timeouts.count();
-        var checked = new java.util.concurrent.CountDownLatch(2);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        org.mockito.Mockito.doAnswer(
+        var checked = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        Mockito.doAnswer(
                         invocation -> {
                             Object result = invocation.callRealMethod();
                             if (Integer.valueOf(200).equals(result)) {
                                 checked.countDown();
-                                if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                                if (!release.await(10, TimeUnit.SECONDS))
                                     throw new AssertionError("Concurrent grant release timed out");
                             }
                             return result;
                         })
                 .when(runtimeJdbc)
                 .queryForObject(
-                        org.mockito.ArgumentMatchers.contains(
-                                "vault.lock_membership_grant_authorization"),
-                        org.mockito.ArgumentMatchers.eq(Integer.class),
-                        org.mockito.ArgumentMatchers.any(Object[].class));
-        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+                        ArgumentMatchers.contains("vault.lock_membership_grant_authorization"),
+                        ArgumentMatchers.eq(Integer.class),
+                        ArgumentMatchers.any(Object[].class));
+        try (var workers = Executors.newFixedThreadPool(3)) {
             try {
                 var one =
                         workers.submit(() ->
@@ -398,9 +408,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                                 service.assign(
                                                         cases.get(0),
                                                         users.get(second),
-                                                        io.github.secureevidence.vault.cases
-                                                                .CaseMembership.Responsibility
-                                                                .MANAGER)));
+                                                        CaseMembership.Responsibility.MANAGER)));
                 var two =
                         workers.submit(() ->
                                 asUser(
@@ -409,41 +417,36 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                                 service.assign(
                                                         cases.get(1),
                                                         users.get(first),
-                                                        io.github.secureevidence.vault.cases
-                                                                .CaseMembership.Responsibility
-                                                                .MANAGER)));
-                assertThat(checked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                                                        CaseMembership.Responsibility.MANAGER)));
+                assertThat(checked.await(10, TimeUnit.SECONDS)).isTrue();
                 assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isEqualTo(2);
                 var denied =
                         workers.submit(() -> {
                             asUser(
                                     name(users, "analyst"),
                                     () ->
-                                            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                                            Assertions.assertThatThrownBy(() ->
                                                             service.assign(
                                                                     cases.get(0),
                                                                     users.get(second),
-                                                                    io.github.secureevidence.vault
-                                                                            .cases.CaseMembership
-                                                                            .Responsibility
+                                                                    CaseMembership.Responsibility
                                                                             .MANAGER))
                                                     .isInstanceOfSatisfying(
-                                                            org.springframework.web.server
-                                                                    .ResponseStatusException.class,
+                                                            ResponseStatusException.class,
                                                             e ->
                                                                     assertThat(
                                                                                     e.getStatusCode()
                                                                                             .value())
                                                                             .isEqualTo(403)));
                         });
-                org.awaitility.Awaitility.await()
-                        .pollInterval(java.time.Duration.ofMillis(10))
-                        .atMost(java.time.Duration.ofSeconds(2))
+                Awaitility.await()
+                        .pollInterval(Duration.ofMillis(10))
+                        .atMost(Duration.ofSeconds(2))
                         .until(() -> pool.getHikariPoolMXBean().getThreadsAwaitingConnection() > 0);
                 release.countDown();
-                one.get(10, java.util.concurrent.TimeUnit.SECONDS);
-                two.get(10, java.util.concurrent.TimeUnit.SECONDS);
-                denied.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                one.get(10, TimeUnit.SECONDS);
+                two.get(10, TimeUnit.SECONDS);
+                denied.get(10, TimeUnit.SECONDS);
                 assertThat(timeouts.count()).isEqualTo(before);
                 assertThat(
                                 runtimeJdbc.queryForObject(
@@ -460,7 +463,7 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                         .isEqualTo(1);
             } finally {
                 release.countDown();
-                org.mockito.Mockito.reset(runtimeJdbc);
+                Mockito.reset(runtimeJdbc);
             }
         }
     }
@@ -483,8 +486,8 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                 "SELECT has_function_privilege(current_user,'vault.lock_membership_grant_authorization(uuid,uuid,uuid,text)','EXECUTE')",
                                 Boolean.class))
                 .isTrue();
-        for (String table : java.util.List.of("user_identity", "case_membership")) {
-            for (String privilege : java.util.List.of("UPDATE", "DELETE", "TRUNCATE"))
+        for (String table : List.of("user_identity", "case_membership")) {
+            for (String privilege : List.of("UPDATE", "DELETE", "TRUNCATE"))
                 assertThat(
                                 runtimeJdbc.queryForObject(
                                         "SELECT has_table_privilege(current_user,?,?)",
@@ -492,9 +495,9 @@ class MembershipConcurrencyIT extends IntegrationTestBase {
                                         "vault." + table,
                                         privilege))
                         .isFalse();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            Assertions.assertThatThrownBy(() ->
                             runtimeJdbc.queryForList("SELECT * FROM vault." + table + " FOR SHARE"))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                    .isInstanceOf(DataAccessException.class);
         }
     }
 }

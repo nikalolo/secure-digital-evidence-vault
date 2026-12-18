@@ -1,6 +1,7 @@
 package io.github.secureevidence.vault.evidence;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,7 +26,7 @@ public class EvidenceController {
     public void download(
             @PathVariable UUID caseId,
             @PathVariable UUID evidenceId,
-            jakarta.servlet.http.HttpServletResponse response) {
+            HttpServletResponse response) {
         reads.download(
                 caseId,
                 evidenceId,
