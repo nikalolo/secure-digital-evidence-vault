@@ -80,7 +80,7 @@ function MetadataDetails({ item }: { item: EvidenceMetadata }) {
       <dt>Submitted by ID</dt><dd>{item.submittedBy}</dd>
       <dt>Acquired size</dt><dd>{item.byteCount.toLocaleString('en-US')} bytes</dd>
       <dt>Acquisition SHA-256</dt><dd><code>{item.sha256}</code></dd>
-      <dt>Publication status</dt><dd>READY — publication only. A separate integrity observation does not change acquisition metadata.</dd>
+      <dt>Publication status</dt><dd>READY (publication only). A separate integrity observation does not change acquisition metadata.</dd>
     </dl>
   </section>
 }

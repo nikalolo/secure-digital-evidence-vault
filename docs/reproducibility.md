@@ -75,10 +75,10 @@ real HTTPS acceptance subsequently exited zero with its own cleanup.
 
 ## Remaining publication decisions
 
-The owner must select/approve a project license. No license was invented or added.
-Sanitized screenshots of synthetic case/evidence views would supplement the
-README architecture diagram. Deployment, key recovery/rotation, independent audit
-checkpoints and custody browser integration remain outside this documentation task.
+Resolved on 2026-12-18: the owner selected the Apache License 2.0 (`LICENSE`), and
+the README shows synthetic screenshots (see the run record below). Deployment, key
+recovery/rotation and independent audit checkpoints remain outside this
+documentation task.
 
 ## Documentation and repository checks
 
@@ -97,3 +97,31 @@ checkpoints and custody browser integration remain outside this documentation ta
 - Git whitespace checks passed. The changed inventory is Markdown only; source,
   migrations, dependencies, scripts, CI and Compose are unchanged. Nothing is
   staged, committed, pushed, merged or submitted as a PR by this task.
+
+## Run record 2026-12-18
+
+The sections above record the 2026-11-16 documentation review. This section is a
+later, separate record. Source: main at `6f6cd8b`. These results back the README
+summary.
+
+- GitHub Actions on `6f6cd8b`: all four jobs passed (Java verify, frontend
+  verification, secrets in history and worktree, dependency vulnerabilities).
+  Maven summary: 194 tests, 26 unit/MVC and 168 integration, with zero failures,
+  errors or skips. Frontend: 99 Node tests, 124 browser test runs, report gate
+  passed. CI script suite: 96 tests on Linux.
+- Local Windows, same day: `npm test` ran 99 Node tests and 124 browser test runs
+  (62 tests in desktop and mobile projects) with zero failures or skips;
+  `frontend_reports.py`, `npm run build` and `npm run lint` passed. The CI script
+  suite ran 94 tests on Windows (on `ded9d63`; `scripts/` is unchanged since).
+- Local Windows, same day, on the change merged as `6f6cd8b`: full `clean verify`
+  passed with 194 tests before three comment-only edits (class files compiled
+  without debug information were identical before and after). `demo.py` and the
+  real-backend HTTPS browser acceptance (`frontend_auth.py`) then passed on the
+  final source.
+- Screenshots in `docs/images/`: captured from a disposable environment built like
+  `frontend_auth.py` (tmpfs PostgreSQL container, generated passwords and key,
+  synthetic accounts, case and random bytes), with the backend in UTC and the
+  frontend from the `docs/portfolio-polish` branch. The tamper
+  image flipped the last byte of one ciphertext file in that environment only.
+  Page screenshots at 1280 pixels wide, no PNG text or time chunks. The container
+  and runtime directory were removed afterwards.

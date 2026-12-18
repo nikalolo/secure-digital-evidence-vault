@@ -592,7 +592,7 @@ must be installed. CI instead installs version-matched Chromium and its Ubuntu
 dependencies using Playwright, and selects it when `CI` is set. No browser binary
 is downloaded by the local commands above. Ignored XML/JSON reports support a
 fail-closed CI check requiring each of sixty-two named browser tests in both desktop and
-mobile projects, with one passing execution per combination, plus all 94 named
+mobile projects, with one passing execution per combination, plus all 99 named
 Node test file/name identities exactly once. Missing, duplicate, unrelated,
 incomplete, skipped or failed Node results are rejected. The gate checks the
 actual Node 24 JUnit structure, normalizing Windows and Ubuntu file separators.

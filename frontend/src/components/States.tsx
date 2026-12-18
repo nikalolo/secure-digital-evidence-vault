@@ -9,7 +9,7 @@ export function LoadingState({ title, children }: StateProps) {
 }
 
 export function EmptyState({ title, children }: StateProps) {
-  return <section className="state"><span className="state-symbol" aria-hidden="true">—</span>
+  return <section className="state"><span className="state-symbol" aria-hidden="true">○</span>
     <h2>{title}</h2><p>{children}</p></section>
 }
 
