@@ -97,6 +97,8 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          # this job never downloads the plugins clean verify needs, so its cache would be incomplete
+          cache-read-only: true
           cache-dependency-path: |
             pom.xml
             .mvn/wrapper/maven-wrapper.properties

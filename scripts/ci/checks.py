@@ -128,16 +128,20 @@ def verify(extra):
               "See docs/ci-security.md for failure diagnosis."]
     if result:
         diagnostic = (ROOT / "logs/maven-verify.log").read_text(encoding="utf-8", errors="replace")
+        known = len(lines)
         for marker, hint in [
             ("Could not resolve", "Dependency/plugin resolution failed; check Maven Central/network access."),
+            ("could not be resolved", "Dependency/plugin resolution failed; check Maven Central/network access."),
             ("spotless:apply", "Java formatting check failed; run the Maven wrapper with spotless:apply and review the diff."),
             ("COMPILATION ERROR", "Compilation failed; reproduce locally and inspect compiler diagnostics."),
             ("Could not find a valid Docker environment", "Docker discovery failed; check engine access and user-level Testcontainers settings."),
             ("There are test failures", "Tests failed; use the method names above to locate the regression."),
             ("Failed to execute goal", "A Maven goal failed; reproduce the full lifecycle locally for private diagnostics."),
         ]:
-            if marker in diagnostic:
+            if marker in diagnostic and hint not in lines:
                 lines.append(hint)
+        if len(lines) == known:
+            lines.append("No known failure pattern matched; reproduce the full lifecycle locally for private diagnostics.")
     publish("test-summary", lines)
     return 0 if result == 0 and passed else 1
 

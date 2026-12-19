@@ -128,6 +128,26 @@ class ReportTests(unittest.TestCase):
         self.assertIn("resolution failed", output.getvalue())
         self.assertNotIn("secret-canary", output.getvalue())
 
+    def test_resolution_failure_is_named_once_for_both_maven_wordings(self):
+        log = self.target.parent / "logs/maven-verify.log"
+        log.parent.mkdir()
+        plugin = "Plugin secret-canary or one of its dependencies could not be resolved"
+        for text in [plugin, "Could not resolve dependencies\n" + plugin]:
+            log.write_text(text)
+            with self.subTest(text=text), patch.object(checks, "ROOT", self.target.parent), patch.object(checks, "run", return_value=1), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(1, checks.verify([]))
+                self.assertEqual(1, output.getvalue().count("resolution failed"))
+                self.assertNotIn("No known failure pattern", output.getvalue())
+                self.assertNotIn("secret-canary", output.getvalue())
+
+    def test_unrecognized_maven_failure_says_so(self):
+        (self.target.parent / "logs").mkdir()
+        (self.target.parent / "logs/maven-verify.log").write_text("Killed secret-canary")
+        with patch.object(checks, "ROOT", self.target.parent), patch.object(checks, "run", return_value=1), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(1, checks.verify([]))
+        self.assertIn("No known failure pattern", output.getvalue())
+        self.assertNotIn("secret-canary", output.getvalue())
+
 
 class SecurityTests(unittest.TestCase):
     def test_bad_download_checksum_prevents_binary_execution(self):
