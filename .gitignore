@@ -63,7 +63,3 @@ __pycache__/
 
 # Docker local overrides
 docker-compose.override.yml
-
-/AGENTS.md
-/GOALS.md
-/PLANS.md
