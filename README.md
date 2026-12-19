@@ -1,5 +1,7 @@
 # Secure Digital Evidence Vault
 
+[![CI status on main](https://github.com/nikalolo/secure-digital-evidence-vault/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikalolo/secure-digital-evidence-vault/actions/workflows/ci.yml?query=branch%3Amain)
+
 A Spring Boot and React application for storing digital evidence securely:
 it encrypts each acquired file, records its SHA-256 digest, controls who can see
 which case, audits evidence access, and keeps a sequenced chain-of-custody history.
