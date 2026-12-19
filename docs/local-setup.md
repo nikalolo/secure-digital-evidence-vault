@@ -22,7 +22,7 @@ docker version --format '{{.Server.Version}}'
 docker compose version
 ```
 
-Expect Java 21, Maven 3.9.11, Node `>=24.22.0 <25`, and npm 11.19.1. Python 3.11+
+Expect Java 21, Maven 3.10.3, Node `>=24.22.0 <25`, and npm 11.19.1. Python 3.11+
 uses only its standard library. Docker must run Linux containers. Keep adequate
 space for images, dependencies, and test data on your chosen drive; there is no
 required drive letter. Network access is needed for uncached dependencies/images.
