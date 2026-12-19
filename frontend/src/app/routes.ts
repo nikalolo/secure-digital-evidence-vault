@@ -8,7 +8,7 @@ export const pages = [
   { path: '/cases/:caseId/evidence', title: 'Evidence discovery', section: 'Evidence', description: 'Browse published acquisition metadata authorized for this case.', kind: 'evidenceList' },
   { path: '/cases/:caseId/evidence/upload', title: 'Evidence upload', section: 'Evidence', description: 'Submit original bytes to the backend for an authorized case acquisition.', kind: 'upload' },
   { path: '/cases/:caseId/evidence/:evidenceId', title: 'Evidence details', section: 'Evidence', description: 'Read the immutable public acquisition metadata. READY is a publication state, not an integrity result.', kind: 'evidence' },
-  { path: '/cases/:caseId/evidence/:evidenceId/custody', title: 'Chain of custody', section: 'Evidence', description: 'Accountable responsibility and the sequence of custody transitions.', note: 'Custody history and transfer actions are not connected. No history or transfer state is being displayed.', kind: 'custody' },
+  { path: '/cases/:caseId/evidence/:evidenceId/custody', title: 'Chain of custody', section: 'Evidence', description: 'View authorized custody history and explicitly request or resolve responsibility transfers.', kind: 'custody' },
   { path: '/security', title: 'Security information', section: 'Workspace', description: 'Understand the boundaries of this interface and the vault.', kind: 'security' },
   { path: '*', title: 'Page not found', section: 'Navigation', description: 'This address does not match a frontend page.', note: 'Return to the dashboard or investigation cases to continue.', kind: 'notFound' },
 ] as const

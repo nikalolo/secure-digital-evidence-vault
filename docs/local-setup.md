@@ -40,7 +40,7 @@ Do not weaken storage ACLs to accommodate it.
 the host. The [bootstrap SQL](../docker/postgres/init.sql) creates separate
 migration/runtime roles and a migration-owned `vault` schema. Normal startup
 applies Flyway V1–V8 using the migration role. Application JDBC uses the restricted
-runtime role; Hibernate is configured for validation rather than schema creation.
+runtime role and does not create or change the schema.
 
 The following PowerShell setup keeps passwords in the launching process. Use
 three distinct generated passwords from a password manager; do not type secrets
@@ -199,8 +199,9 @@ No certificates or CA are shipped. The browser refuses credential entry over
 HTTP; keep Secure cookies enabled and do not bypass certificate errors to sign in.
 Sign in as the synthetic investigator, create a case, and upload a small synthetic
 file. Case creation grants that investigator initial MANAGER responsibility.
-ADMIN is not an evidence-access shortcut. Custody transfers require the backend
-API or isolated lifecycle demo; the custody screen is a preview.
+ADMIN is not an evidence-access shortcut. Custody transfers need a second
+INVESTIGATOR or ANALYST with case access (see the provisioning note above); then
+they can be requested and answered on the [custody page](frontend-custody.md).
 
 Stop each host server with Ctrl+C. Close credential-bearing shells when finished;
 retain keys securely first if keeping the synthetic database/ciphertext. Frontend
@@ -211,8 +212,8 @@ build preview has no backend proxy and is not an authenticated deployment.
 Use [README test commands](../README.md#tests-and-checks),
 [CI/security checks](ci-security.md), and [browser verification](frontend.md#verification-commands).
 Tests and isolated demos generate their own credentials and databases, not this
-Compose environment. Ryuk is disabled by Maven; JUnit normally stops its
-PostgreSQL container, but forced termination can leave it behind. Harnesses check
+Compose environment. Ryuk is disabled by Maven; a JVM shutdown hook
+removes its PostgreSQL container, but forced termination can leave it behind. Harnesses check
 ownership before stopping their containers/processes. Private diagnostic directories
 are intentionally retained under ignored `tmp/`. Inspect exact run ownership before
 manual cleanup; never use broad process termination, Docker prune, or volume deletion.

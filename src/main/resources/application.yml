@@ -14,12 +14,6 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate.default_schema: vault
   flyway:
     url: ${DB_URL}
     user: ${DB_MIGRATION_USERNAME}
@@ -34,6 +28,17 @@ spring:
   servlet:
     multipart:
       enabled: false
+  jackson:
+    factory:
+      constraints:
+        read:
+          # bytes; the largest valid escaped case body is about 25 KB
+          max-document-length: 65536
+  mvc:
+    formcontent:
+      filter:
+        # buffers whole put/patch/delete forms before authentication; no endpoint reads forms
+        enabled: false
 
 management:
   endpoints:
@@ -49,6 +54,9 @@ management:
         enabled: false
 
 server:
+  tomcat:
+    # without a token header, the csrf filter parses form posts before authentication
+    max-http-form-post-size: 1KB
   error:
     include-message: never
     include-stacktrace: never

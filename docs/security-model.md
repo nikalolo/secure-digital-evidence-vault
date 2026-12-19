@@ -1,5 +1,14 @@
 # Security Model
 
+Stage 5 connects [browser custody](frontend-custody.md) to the existing backend:
+strict bounded schemas, exact HTTPS proxy routes, explicit Basic, fresh session
+CSRF for each command, one mutation lock, account/route cancellation and explicit
+same-attempt retries after uncertain acknowledgements. History is paginated and
+audited without polling; inconsistent latest observations disable mutations.
+Controls are hints, never authorization grants. Deadlines require matching backend
+receipts and are unavailable from history after reload. Custody establishes no
+physical possession or legal admissibility, and does not grant evidence-byte access.
+
 Stage 4C adds the [frontend download workflow](frontend-download.md): exact authenticated GET, bounded response validation, temporary attachment handoff and account/route isolation. Existing backend investigator/analyst authorization, integrity checks and read auditing are unchanged. Exported files are outside vault access controls; browser handoff proves no durable receipt. Earlier stage-specific UI descriptions below are historical.
 
 ## Status and assets
@@ -132,6 +141,86 @@ key provider, recovery authority and rotation procedures remain future work.
 - Use dependency and secret scanning, early CI, and security regression tests. Do not weaken controls to make tests pass.
 - Retention, deletion, legal hold, independent checkpoint storage, and disaster recovery objectives require explicit policy. No deletion workflow is in Phase 1.
 
+## Deployment requirements for availability
+
+The vault limits body sizes and concurrent evidence operations itself, but some limits
+belong at the edge: a reverse proxy or gateway in front of it. They are required wherever
+untrusted clients can reach the service, and this repository does not provide them. Allow
+traffic to the backend only through the edge, or these limits can be bypassed.
+
+| Required at the edge | Why |
+| --- | --- |
+| Rate limits on all `/api` routes, per client and overall across all clients, with stricter limits on failed sign-ins | Sign-in is not kept in a session, so the password is checked again with deliberately slow BCrypt each time a request is authenticated. The application has no lockout or rate limit of its own. Edge limits protect CPU capacity and slow down password guessing. Many clients together can get around per-client limits, so an overall limit is needed too. |
+| Per-client limits and a separate overall limit for requests without credentials, especially to evidence download and verification routes | The vault audits authentication, CSRF and access refusals on those routes, even without a signed-in user. Each audit record needs a database connection and storage that the application cannot free, however many clients the requests come from. A separate overall limit keeps anonymous traffic from using up the limit for signed-in users. |
+| Overall deadlines for receiving a request and delivering a response, not only idle timeouts, and a connection limit per client | Uploads share a small number of slots across all cases (two by default). Downloads and verifications share a separate pool (also two by default). An upload or download by an authorized user keeps its slot until the transfer ends, even on a slow connection. While all slots in a pool are in use, further requests for those operations receive 503. |
+
+When configuring these limits:
+
+- Do not reduce load by dropping audit records in the application. A missing record is worse
+  for an evidence system than a refused request, so excess traffic must be stopped earlier.
+  Requests refused at the edge never reach the vault's audit, so keep the edge logs, without
+  Authorization headers.
+- Monitor the size of `evidence_read_event`, database disk space, the rate of 401, 403 and
+  503 responses, and the edge's own refusals.
+- Set deadlines that still allow the largest transfers on the slowest supported connection.
+  Downloads can be up to 16 MiB even when the upload limit is lower.
+- Check how the proxy buffers request and response bodies. Buffering to disk would leave
+  plaintext evidence outside the vault's encrypted storage. Disable it and rely on the
+  deadlines above, or keep buffers in memory with a size and concurrency limit.
+- Choose values by testing the real deployment. No specific values have been validated here.
+
 ## Stage 4D frontend verification boundary
 
 The [verification control](frontend-verification.md) obtains fresh authenticated CSRF for every explicit empty POST. The unchanged backend retains authorization, AES-GCM/SHA-256 checks, final membership rechecking and required auditing. A positive observation is time-specific and does not establish provenance or continuing integrity. Unknown, malformed, stale, cancelled and ambiguous responses produce no confirmed observation; explicit retries create new audited operations.
+
+## Resolved security findings
+
+Two availability findings, identified in December 2026 during follow-up work on an
+internal security review, are fixed. Both let a client without credentials exhaust the
+application's memory. They affect availability only; neither gives access to evidence,
+credentials or case data.
+
+Memory measurements used a small local test application with the real
+`SecurityConfiguration` and the packaged library versions, but no database. The
+heap was limited to 128 or 256 MB to make failures quick to reproduce. Request
+counts show the effect on that setup; they are not production capacity figures.
+
+### H1: form bodies buffered before authentication
+
+- **Found:** Spring Boot's default `FormContentFilter` runs before the security filters
+  and read whole PUT, PATCH and DELETE form bodies into memory without a limit. For form
+  POSTs without a CSRF token header, the CSRF check also made Tomcat parse up to 2 MB
+  each before authentication.
+- **Measured (256 MB heap):** one anonymous 300 MB form PUT caused an out-of-memory
+  error. With that filter disabled, 150 slow anonymous form POSTs still did. With the
+  settings from #22, the same requests were refused without a memory error.
+- **Fixed in #22:** the filter is disabled (`spring.mvc.formcontent.filter.enabled`) and
+  form POST parsing is capped at 1 KB (`server.tomcat.max-http-form-post-size`). No
+  endpoint reads form data. The same change limits JSON bodies to 64 KiB; see
+  [phase-1a.md](phase-1a.md).
+- **Tests:** `anonymousFormBodyIsRefusedWithoutWaitingForIt` sends headers for a large form
+  but almost no body, and requires a 403 (PUT, PATCH, DELETE) or 413 (POST) within
+  5 seconds. All four cases timed out before the fix.
+
+### H2: sessions created for anonymous requests
+
+- **Found:** the default request cache saved most denied anonymous GETs outside `/api` in
+  a new session. Any POST without a CSRF token also created a session to hold a new
+  token, before authentication. Sessions expire after 15 minutes of inactivity and had
+  no count limit.
+- **Measured before the fix:** 7,104 anonymous GETs with long query strings caused an
+  out-of-memory error in 24 seconds (128 MB heap). POSTs without a token created 58,575
+  sessions in 35 seconds (256 MB heap), without a failure in that run.
+- **Measured after the fix (128 MB heap):** 107,069 such GETs and 129,695 POSTs without a
+  token, each in 35 seconds, created no sessions and caused no errors.
+- **Fixed in #23:** `AuthenticatedCsrfTokenRepository` stores a CSRF token only for an
+  authenticated request, and the default filter chain no longer uses a request cache.
+  CSRF protection stays enabled; the API contract and session cookie settings are
+  unchanged.
+- **Tests:** `anonymousRequestsDoNotCreateSessions` and
+  `validCredentialsWithoutCsrfTokenAreRejectedWithoutSession` failed before the fix.
+  `csrfTokenIsAcceptedOnlyOnce`, `csrfTokenIsStoredOnlyForAuthenticatedRequests` and
+  `clearingCsrfTokenReachesSessionWithoutAuthentication` guard the token rules.
+
+These fixes do not replace limits on request rate, concurrency and slow clients, which
+remain deployment requirements.

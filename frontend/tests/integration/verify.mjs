@@ -85,9 +85,14 @@ export async function checkEvidenceVerification({ page, context, accounts, conta
   setStage('evidence verification interruption and audit')
   await page.route('**' + intact.path, async route => { const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 }); require(response.status() === 200); await response.dispose(); await route.abort('failed') }, { times: 1 })
   await control().click(); await expect(observation().getByRole('alert')).toContainText('could be confirmed'); await expect(observation().getByRole('status')).toBeEmpty()
+  // The alert alone also appears for network failures: require the 503 and no audit row.
+  const auditRows = () => sql(`SELECT count(*) FROM vault.evidence_read_event WHERE evidence_id='${intact.item.id}';`)
+  const rowsBeforeFault = auditRows()
+  const faulted = page.waitForResponse(response => new URL(response.url()).pathname === intact.path)
   sql('REVOKE INSERT ON vault.evidence_read_event FROM vault_runtime;')
-  try { await control().click(); await expect(observation().getByRole('alert')).toContainText('could be confirmed'); await expect(observation().getByRole('status')).toBeEmpty() }
+  try { await control().click(); require((await faulted).status() === 503); await expect(observation().getByRole('alert')).toContainText('could be confirmed'); await expect(observation().getByRole('status')).toBeEmpty() }
   finally { sql('GRANT INSERT ON vault.evidence_read_event TO vault_runtime;') }
+  require(auditRows() === rowsBeforeFault)
   require(sql(`SELECT count(*) FILTER(WHERE outcome='VERIFIED'),count(*) FILTER(WHERE outcome='DENIED'),count(*) FILTER(WHERE outcome='HTTP_REJECTED' AND actor_id IS NULL) FROM vault.evidence_read_event WHERE evidence_id='${intact.item.id}' AND operation='VERIFY';`) === '3|5|4')
   require(snapshot(intact.item.id) === before && readFileSync(intact.file).equals(encrypted))
   setStage('evidence verification fault observations')

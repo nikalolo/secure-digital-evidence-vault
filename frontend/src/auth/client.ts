@@ -2,7 +2,11 @@ export const supportedRoles = ['ADMIN', 'INVESTIGATOR', 'ANALYST', 'AUDITOR'] as
 type Role = typeof supportedRoles[number]
 export type Identity = Readonly<{ id: string; username: string; roles: readonly Role[] }>
 type Snapshot = Readonly<{ status: 'anonymous' | 'authenticating' | 'authenticated'; identity: Identity | null }>
-type RequestContext = { signal?: AbortSignal; isCurrent?: () => boolean; maxResponseBytes?: number; strictJson?: boolean }
+type RequestContext = { signal?: AbortSignal; isCurrent?: () => boolean; maxResponseBytes?: number; strictJson?: boolean; responseMode?: 'custody-history' }
+const custodyUuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+const custodyHistoryPath = new RegExp(`^/api/cases/${custodyUuid}/evidence/${custodyUuid}/custody(?:\\?after=(?:-1|0|[1-9][0-9]*))?$`)
+const isCustodyHistoryPath = (path: string) => custodyHistoryPath.test(path) &&
+  (path.indexOf('?') === -1 || Number.isSafeInteger(Number(path.split('?after=')[1])))
 type Failure = 'credentials' | 'forbidden' | 'notFound' | 'unavailable' | 'cancelled' | 'transport' | 'badRequest' | 'conflict' | 'uncertain' | 'tooLarge'
 
 const messages: Record<Failure, string> = {
@@ -112,7 +116,8 @@ export class AuthenticationClient {
       let data: unknown
       if (context.maxResponseBytes !== undefined) {
         const max = context.maxResponseBytes
-        if (!Number.isSafeInteger(max) || max < 1 || max > 4096 || !response.body) throw new AuthenticationError('unavailable')
+        const ceiling = context.responseMode === 'custody-history' && options.method === 'GET' && isCustodyHistoryPath(path) ? 524288 : 4096
+        if (!Number.isSafeInteger(max) || max < 1 || max > ceiling || !response.body) throw new AuthenticationError('unavailable')
         if (context.strictJson && (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? '') ||
           !response.headers.get('Cache-Control')?.split(',').some(value => value.trim().toLowerCase() === 'no-store') ||
           response.headers.has('Content-Encoding') || response.headers.has('Content-Range'))) throw new AuthenticationError('unavailable')
@@ -242,13 +247,15 @@ export class AuthenticationClient {
     if (!/^\/api\/[A-Za-z0-9/_-]+(?:\?[^#\\\s]*)?$/.test(path) || this.#snapshot.status !== 'authenticated') throw new AuthenticationError('forbidden')
     const generation = this.#generation
     const method = options.method ?? 'GET'
+    if (options.responseMode !== undefined && (options.responseMode !== 'custody-history' || method !== 'GET' || !isCustodyHistoryPath(path) ||
+        options.maxResponseBytes !== 524288 || options.strictJson !== true)) throw new AuthenticationError('forbidden')
     const headers = new Headers(options.headers)
     // Callers cannot supply authentication or stale CSRF state.
     headers.delete('X-CSRF-TOKEN')
     if (method !== 'GET') headers.set('X-CSRF-TOKEN', await this.#token(generation, options))
     this.#current(generation)
-    const { expectedStatus, signal, isCurrent, maxResponseBytes, strictJson, ...requestOptions } = options
-    const data = await this.#json(path, generation, { ...requestOptions, method, headers }, expectedStatus, { signal, isCurrent, maxResponseBytes, strictJson }) as T
+    const { expectedStatus, signal, isCurrent, maxResponseBytes, strictJson, responseMode, ...requestOptions } = options
+    const data = await this.#json(path, generation, { ...requestOptions, method, headers }, expectedStatus, { signal, isCurrent, maxResponseBytes, strictJson, responseMode }) as T
     this.#current(generation)
     return data
   }
