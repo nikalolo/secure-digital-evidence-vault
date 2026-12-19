@@ -13,6 +13,24 @@
     <version>0.0.1-SNAPSHOT</version>
     <name>Secure Digital Evidence Vault</name>
     <description>Secure digital evidence vault modular monolith</description>
+    <url>https://github.com/nikalolo/secure-digital-evidence-vault</url>
+    <licenses>
+        <license>
+            <name>Apache-2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+        </license>
+    </licenses>
+    <developers>
+        <developer>
+            <id>nikalolo</id>
+            <name>nikalolo</name>
+            <url>https://github.com/nikalolo</url>
+        </developer>
+    </developers>
+    <scm>
+        <connection>scm:git:https://github.com/nikalolo/secure-digital-evidence-vault.git</connection>
+        <url>https://github.com/nikalolo/secure-digital-evidence-vault</url>
+    </scm>
     <properties>
         <java.version>21</java.version>
     </properties>
